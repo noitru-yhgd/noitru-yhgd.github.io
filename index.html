@@ -307,11 +307,14 @@ function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else loc
 
 async function rpc(body) {
   let r, j;
+  // Quá 45 giây không trả lời thì báo lỗi, không để màn hình chờ mãi
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tm = ctl ? setTimeout(() => ctl.abort(), 45000) : 0;
   try {
-    r = await fetch(API_URL, { method: 'POST', redirect: 'follow', body: JSON.stringify(body) });
+    r = await fetch(API_URL, { method: 'POST', redirect: 'follow', body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
   } catch (e) {
-    throw new Error('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
-  }
+    throw new Error(e && e.name === 'AbortError' ? 'Máy chủ phản hồi quá lâu. Thử lại sau ít giây.' : 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+  } finally { clearTimeout(tm); }
   try { j = await r.json(); } catch (e) {
     throw new Error('Máy chủ trả lời không hợp lệ (mã ' + r.status + '). Kiểm tra API_URL và cách triển khai.');
   }
@@ -386,7 +389,7 @@ function useSession(d) {
 }
 function signedOut(msg) {
   SID = ''; USER = null; lsSet('nk_s', null);
-  patients = []; patientsLoaded = false; current = null; view = '';
+  patients = []; patientsLoaded = false; current = null; view = ''; appts = null;
   Object.keys(ptCache).forEach(k => delete ptCache[k]);
   showLogin(msg);
 }
@@ -470,7 +473,7 @@ const FL = (label, input) => `<div class="fl"><span>${label}</span>${input}</div
 async function showList() {
   setTab('list');
   view = 'list';
-  if (!patientsLoaded) { patients = await call('apiListPatients'); patientsLoaded = true; }
+  if (!patientsLoaded) { patients = await call('apiListPatients'); patientsLoaded = true; prefetchAppts(); }
   else callQ('apiListPatients').then(r => {
     if (JSON.stringify(r) === JSON.stringify(patients)) return;
     patients = r;
@@ -1232,10 +1235,35 @@ function chartSvg(series) {
 }
 
 /* ---------- Lịch hẹn ---------- */
+// Lịch hẹn: hiện ngay từ dữ liệu đã có, rồi hỏi máy chủ ngầm để cập nhật
+let appts = null;
+function apptFromPatients() {   // dựng tạm từ danh sách bệnh nhân (chưa có "việc cần làm")
+  const t = today();
+  return patients.filter(p => p.ngayHen && p.ngayHen >= t)
+    .map(p => ({ maBN: p.maBN, hoTen: p.hoTen, ngayHen: p.ngayHen, chanDoan: p.chanDoanCuoi, viecLanSau: '' }))
+    .sort((a, b) => a.ngayHen.localeCompare(b.ngayHen));
+}
+function prefetchAppts() {
+  if (appts) return;
+  callQ('apiAppointments').then(r => { appts = r; }).catch(() => {});
+}
 async function showAppointments() {
   setTab('appt');
   view = 'appt';
-  const list = await call('apiAppointments');
+  const first = appts || (patientsLoaded ? apptFromPatients() : null);
+  if (first) {
+    renderAppts(first);
+    callQ('apiAppointments').then(r => {
+      const changed = JSON.stringify(r) !== JSON.stringify(first);
+      appts = r;
+      if (changed && view === 'appt') renderAppts(r);
+    }).catch(() => {});
+  } else {
+    appts = await call('apiAppointments');
+    if (view === 'appt') renderAppts(appts);
+  }
+}
+function renderAppts(list) {
   app(`
     <div class="mut count">Lịch hẹn từ hôm nay trở đi, theo lượt khám gần nhất của mỗi bệnh nhân</div>
     <div class="cards">${list.map(a => {
