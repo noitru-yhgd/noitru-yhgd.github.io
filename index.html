@@ -82,6 +82,8 @@
 
   /* Chờ tải + thông báo */
   #load { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; background:rgba(238,243,241,.55); backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); opacity:0; visibility:hidden; transition:opacity .2s, visibility 0s .2s; }
+  #load { flex-direction:column; gap:12px; }
+  #loadMsg { font-size:14px; color:#3d5a52; text-align:center; max-width:280px; min-height:1em; }
   #load.on { opacity:1; visibility:visible; transition:opacity .2s .2s, visibility 0s .2s; }
   .spin { width:34px; height:34px; border-radius:50%; border:3px solid var(--cs); border-top-color:var(--c); animation:spin .8s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
@@ -292,7 +294,7 @@
   <button id="tabStat" onclick="showStats()">Thống kê</button>
 </div></nav>
 <main id="app"></main>
-<div id="load" role="status" aria-label="Đang tải"><div class="spin"></div></div>
+<div id="load" role="status" aria-label="Đang tải"><div class="spin"></div><div id="loadMsg"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="fb.js"></script>
@@ -344,7 +346,11 @@ function ageNum(namSinh) {
   return (y >= 1900 && y <= now) ? now - y : null;
 }
 function age(namSinh) { const a = ageNum(namSinh); return a == null ? '' : a + ' tuổi'; }
-function loading(on) { document.getElementById('load').classList.toggle('on', !!on); }
+function loading(on, msg) {
+  document.getElementById('load').classList.toggle('on', !!on);
+  document.getElementById('loadMsg').textContent = on ? (msg || '') : '';
+}
+function step(m) { try { console.info('[Nhật ký] ' + m); } catch (e) {} }
 function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('on');
@@ -574,28 +580,36 @@ function takeRedirect() {
 let signingIn = false;
 async function onCredential(resp) {
   signingIn = true;
-  loading(true);
+  loading(true, 'Đang xác minh tài khoản Google…');
+  step('Bước 1: gửi mã Google cho Firebase');
   try {
-    await FB.signInWithCredential(auth, FB.GoogleAuthProvider.credential(resp.credential));
+    await withTimeout(FB.signInWithCredential(auth, FB.GoogleAuthProvider.credential(resp.credential)), 30000);
+    step('Bước 1 xong: Firebase đã nhận tài khoản');
     // Phần còn lại do onAuthStateChanged xử lý
   } catch (e) {
+    step('Lỗi bước 1: ' + (e && (e.code || e.message)));
     signingIn = false; loading(false);
+    if (e && e.message === 'timeout') { showLogin('Đăng nhập quá 30 giây chưa xong (bước xác minh với Firebase). Kiểm tra mạng, tải lại trang rồi đăng nhập lại; nếu vẫn vậy, thử “Không đăng nhập được? Thử cách khác”.'); return; }
     showLogin('Đăng nhập không thành công: ' + errMsg(e) + (e && e.code ? ' (' + e.code + ')' : ''));
   }
 }
 // Sau khi Google xác nhận: kiểm tra có trong danh sách thành viên không
 async function afterSignIn(u) {
   const email = String(u.email || '').toLowerCase();
-  loading(true);
+  loading(true, 'Đang kiểm tra quyền truy cập…');
+  step('Bước 2: kiểm tra danh sách thành viên cho ' + email);
   try {
     const m = await withTimeout(FB.getDoc(ref('members', email)), 20000);
+    step('Bước 2 xong: ' + (m.exists() ? 'có trong danh sách' : 'KHÔNG có trong danh sách'));
     if (!m.exists()) { const e = new Error('no member'); e.code = 'permission-denied'; throw e; }
     USER = Object.assign({ email: email }, m.data());
     const all = await withTimeout(FB.getDocs(col('members')), 20000);
     MEMBERS = all.docs.map(d => Object.assign({ email: d.id }, d.data()))
       .sort((a, b) => String(a.ten || a.email).localeCompare(String(b.ten || b.email), 'vi'));
+    step('Bước 3: mở danh sách bệnh nhân');
     useSession();
   } catch (e) {
+    step('Lỗi: ' + (e && (e.code || e.message)));
     USER = null;
     await FB.signOut(auth).catch(() => {});
     showLogin(e.code === 'permission-denied'
@@ -1880,8 +1894,9 @@ window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.co
     return;
   }
   initFirebase();
+  step('Khởi động');
   if (takeRedirect()) signingIn = true;
-  else loading(true);
+  else loading(true, 'Đang mở…');
   FB.onAuthStateChanged(auth, u => {
     if (u) { if (!USER) afterSignIn(u); return; }
     if (USER) { signedOut('Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.'); return; }
