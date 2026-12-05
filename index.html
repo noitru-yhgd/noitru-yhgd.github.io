@@ -181,6 +181,9 @@
   .login h2 { margin:14px 0 6px; font-size:24px; font-weight:700; letter-spacing:-.015em; }
   .login .mark { display:flex; justify-content:center; }
   .login #gbtn { display:flex; justify-content:center; margin-top:18px; min-height:44px; }
+  .gbtn { display:inline-flex; align-items:center; gap:10px; padding:11px 22px; border-radius:999px; border:1px solid #DADCE0; background:#fff; color:#1F1F1F; font:inherit; font-size:15px; font-weight:500; cursor:pointer; transition:background .2s, box-shadow .2s, transform .12s; }
+  .gbtn:hover { background:#F7F8F8; box-shadow:0 2px 8px -4px rgba(0,0,0,.25); }
+  .gbtn:active { transform:scale(.97); }
   .lmsg { background:var(--roses); border:1px solid #F2C4C7; color:#8E2F35; border-radius:12px; padding:8px 10px; margin-top:12px; font-size:14px; text-align:left; }
   .toc { display:none; }
   .ba.compact tr.empty { display:none; }
@@ -350,26 +353,91 @@ function loadGsi() {
   });
   return gsiP;
 }
+// Trình duyệt nhúng trong app (Zalo, Messenger…): Google chặn đăng nhập ở đây
+function inAppBrowser() {
+  const ua = navigator.userAgent || '';
+  if (/Zalo/i.test(ua)) return 'Zalo';
+  if (/FBAN|FBAV|FB_IAB|FBIOS|Messenger/i.test(ua)) return 'Messenger/Facebook';
+  if (/Instagram/i.test(ua)) return 'Instagram';
+  if (/\bLine\//i.test(ua)) return 'LINE';
+  if (/Android/i.test(ua) && /; wv\)/.test(ua)) return 'trình duyệt trong ứng dụng';
+  return '';
+}
+function copyLink(btn) {
+  const u = location.href.split('#')[0];
+  const done = () => { btn.textContent = 'Đã sao chép'; };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(done, () => prompt('Sao chép link này:', u));
+  else prompt('Sao chép link này:', u);
+}
+function inAppHtml(name) {
+  const android = /Android/i.test(navigator.userAgent || '');
+  const u = location.href.split('#')[0];
+  const intent = 'intent://' + u.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(u) + ';end';
+  return `<div class="lmsg" style="background:var(--aprs);border-color:var(--warnb);color:#7A4A12">
+      Bạn đang mở trang trong <b>${esc(name)}</b>. Google không cho đăng nhập trong trình duyệt của ứng dụng này.
+      ${android ? 'Bấm nút dưới để mở bằng Chrome.' : 'Bấm biểu tượng ⋯ hoặc chia sẻ ở góc màn hình, chọn <b>Mở bằng Safari</b>, hoặc sao chép link rồi dán vào Safari.'}
+    </div>
+    <div class="actions" style="justify-content:center">
+      ${android ? `<a class="btn" href="${esc(intent)}" style="text-decoration:none">Mở bằng Chrome</a>` : ''}
+      <button class="btn sec" onclick="copyLink(this)">Sao chép link</button>
+    </div>`;
+}
 function showLogin(msg) {
   document.body.classList.add('out');
   document.getElementById('who').textContent = '';
   view = 'login';
+  const iab = inAppBrowser();
   app(`<div class="card login">
     <div class="mark"><svg width="56" height="56" viewBox="0 0 30 30" aria-hidden="true"><rect width="56" height="56" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg></div>
     <h2>Nhật ký lâm sàng</h2>
     <p class="mut">Đăng nhập bằng tài khoản Google đã được quản trị cấp quyền.</p>
     ${msg ? `<div class="lmsg">${esc(msg)}</div>` : ''}
-    <div id="gbtn"></div>
+    ${iab ? inAppHtml(iab) : ''}
+    <div id="gbtn"><button class="gbtn" onclick="googleLogin()"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg><span>Đăng nhập bằng Google</span></button></div>
+    <p class="mut" style="font-size:12.5px;margin-top:12px">Bấm nút, chọn tài khoản Google, trang sẽ tự quay lại đây.</p>
     <p class="mut" style="font-size:12px;margin-top:14px">Đăng nhập một lần, dùng được 7 ngày trên thiết bị này.</p>
   </div>`);
-  loadGsi().then(() => {
-    if (!gsiInit) { google.accounts.id.initialize({ client_id: CLIENT_ID, callback: onCredential, auto_select: false }); gsiInit = true; }
-    const el = document.getElementById('gbtn');
-    if (el) google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', locale: 'vi' });
-  }).catch(() => {
-    const el = document.getElementById('gbtn');
-    if (el) el.innerHTML = '<div class="mut">Không tải được nút đăng nhập Google. Kiểm tra mạng rồi tải lại trang.</div>';
-  });
+}
+// Đăng nhập kiểu chuyển trang: sang trang Google rồi quay lại, không dùng cửa sổ bật lên
+// (chạy được trên Safari iPhone và khung Safari mở từ Zalo)
+function redirectUri() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
+function randHex() {
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  return Array.prototype.map.call(a, b => b.toString(16).padStart(2, '0')).join('');
+}
+function googleLogin() {
+  const state = randHex(), nonce = randHex();
+  try { sessionStorage.setItem('nk_oauth', JSON.stringify({ state: state, nonce: nonce })); } catch (e) {}
+  loading(true);
+  const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: redirectUri(), response_type: 'id_token',
+    scope: 'openid email profile', nonce: nonce, state: state, prompt: 'select_account' });
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q.toString();
+}
+function jwtNonce(t) {
+  try {
+    const p = String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(decodeURIComponent(escape(atob(p)))).nonce;
+  } catch (e) { return null; }
+}
+// Khi Google chuyển về: lấy mã đăng nhập trên địa chỉ, xoá khỏi thanh địa chỉ, rồi đăng nhập
+function takeRedirect() {
+  if (!/[#&](id_token|error)=/.test(location.hash)) return false;
+  const h = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname + location.search);
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('nk_oauth') || 'null'); sessionStorage.removeItem('nk_oauth'); } catch (e) {}
+  if (h.get('error')) {
+    showLogin(h.get('error') === 'access_denied' ? 'Bạn đã huỷ đăng nhập.' : 'Google báo lỗi: ' + h.get('error'));
+    return true;
+  }
+  const tok = h.get('id_token');
+  if (!saved || h.get('state') !== saved.state || jwtNonce(tok) !== saved.nonce) {
+    showLogin('Lượt đăng nhập không khớp. Hãy bấm đăng nhập lại.');
+    return true;
+  }
+  showLogin('');
+  onCredential({ credential: tok });
+  return true;
 }
 async function onCredential(resp) {
   loading(true);
@@ -473,7 +541,17 @@ const FL = (label, input) => `<div class="fl"><span>${label}</span>${input}</div
 async function showList() {
   setTab('list');
   view = 'list';
-  if (!patientsLoaded) { patients = await call('apiListPatients'); patientsLoaded = true; prefetchAppts(); }
+  if (!patientsLoaded) {
+    try { patients = await call('apiListPatients'); }
+    catch (e) {
+      if (e.code === 'AUTH') return;
+      app(`<div class="card empty-st"><b>Chưa tải được danh sách bệnh nhân</b>
+        <div class="mut" style="margin:6px 0 14px">${esc(e.message)}</div>
+        <button class="btn" onclick="showList()">Thử lại</button></div>`);
+      return;
+    }
+    patientsLoaded = true; prefetchAppts();
+  }
   else callQ('apiListPatients').then(r => {
     if (JSON.stringify(r) === JSON.stringify(patients)) return;
     patients = r;
@@ -1289,6 +1367,7 @@ window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.co
     app('<div class="card">Chưa dán API_URL và CLIENT_ID ở đầu phần script.</div>');
     return;
   }
+  if (takeRedirect()) return;
   let s = null;
   try { s = JSON.parse(lsGet('nk_s') || 'null'); } catch (e) {}
   if (s && s.sid && s.user) useSession(s); else showLogin('');
