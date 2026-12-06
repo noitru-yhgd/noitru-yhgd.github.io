@@ -522,12 +522,73 @@ function deletePatient() {
   showList();
 }
 function restorePatient(id) {
-  if (!confirm('Khôi phục bệnh nhân ' + id + '?')) return;
+  if (!confirm('Khôi phục bệnh nhân ' + id + '?' + (pairGone.has(id) ? '\n\nCặp số của bệnh nhân này đã bị xoá ở Bảng tra cứu, nên sẽ không tra ra Số HS được nữa.' : ''))) return;
   const b = FB.writeBatch(db);
   b.update(ref('patients', id), delFields(false));
   b.set(FB.doc(col('auditLog')), { luc: ST(), ai: USER.email, hanhDong: 'khoiPhuc', loai: 'patient', ma: id });
   statVisits = null;
   track(b.commit()).then(() => toast('✓ Đã khôi phục bệnh nhân ' + id), e => toast('Lỗi: ' + errMsg(e)));
+}
+// Quản trị: xoá vĩnh viễn bệnh nhân đã xoá mềm — bệnh án, mọi lượt khám, nhật ký thay đổi,
+// cặp Số HS ↔ số nội bộ và các dòng nhật ký tra cứu có Số HS / số nội bộ đó. Không để lại dấu vết, không khôi phục được.
+const pairGone = new Set();
+async function batchDelete(dbx, refs) {
+  for (let i = 0; i < refs.length; i += 400) {
+    const b = FB.writeBatch(dbx);
+    refs.slice(i, i + 400).forEach(r => b.delete(r));
+    await withTimeout(b.commit(), 20000);
+  }
+}
+async function tcPurge(id) {
+  const hs = await tcReverse(id);   // tra ngược để biết Số HS (lượt tra này cũng sẽ bị dọn ngay sau)
+  if (hs) {
+    const b = FB.writeBatch(tcDb);
+    b.delete(FB.doc(tcDb, 'soHS', hs));
+    b.delete(FB.doc(tcDb, 'noiBo', id));
+    await withTimeout(b.commit(), 15000);
+  }
+  // Dọn nhật ký tra cứu có Số HS hoặc số nội bộ này, rồi các bộ đếm còn trỏ tới chúng
+  const keys = hs ? [hs, id] : [id];
+  const logs = await withTimeout(FB.getDocs(FB.query(FB.collection(tcDb, 'nhatKy'), FB.where('khoa', 'in', keys))), 20000);
+  const ids = logs.docs.map(d => d.id);
+  const quotas = [];
+  for (let i = 0; i < ids.length; i += 30) {
+    const q = await withTimeout(FB.getDocs(FB.query(FB.collection(tcDb, 'quota'), FB.where('cuoi', 'in', ids.slice(i, i + 30)))), 20000);
+    q.docs.forEach(d => quotas.push(d.ref));
+  }
+  await batchDelete(tcDb, logs.docs.map(d => d.ref).concat(quotas));
+  tcKnown.delete(id); pairGone.add(id);
+  return { hs: !!hs, logs: ids.length };
+}
+async function purgePatient(id) {
+  if (!isAdmin()) return;
+  if (tcOn()) {
+    try {
+      if (!TC && !(await tcCheckMember())) throw new Error('Chưa đăng nhập Bảng tra cứu. Mở mục Bảng tra cứu để đăng nhập rồi thử lại.');
+    } catch (e) { toast(e.code === 'no-member' ? 'Tài khoản chưa có quyền Bảng tra cứu.' : tcErrMsg(e)); return; }
+    if (TC.vaiTro !== 'quan_tri') { toast('Cần quyền quản trị ở cả Bảng tra cứu mới xoá vĩnh viễn được.'); return; }
+  }
+  const typed = prompt('XOÁ VĨNH VIỄN bệnh nhân ' + id + '?\n\nSẽ xoá khỏi máy chủ mọi thứ liên quan: bệnh án, mọi lượt khám, nhật ký thay đổi, Số HS và số nội bộ trong Bảng tra cứu, nhật ký tra cứu. Không để lại dấu vết, KHÔNG KHÔI PHỤC ĐƯỢC.\n\nGõ lại số nội bộ ' + id + ' để xác nhận:');
+  if (typed == null) return;
+  if (String(typed).trim().toUpperCase() !== id) { toast('Số gõ lại không khớp, chưa xoá.'); return; }
+  loading(true, 'Đang xoá vĩnh viễn…');
+  try {
+    if (tcOn()) { loading(true, 'Đang xoá ở Bảng tra cứu…'); await tcPurge(id); }
+    loading(true, 'Đang xoá bệnh án…');
+    const vs = await withTimeout(FB.getDocs(FB.query(col('visits'), FB.where('soNoiBo', '==', id))), 20000);
+    const refs = vs.docs.map(d => d.ref);
+    // Nhật ký thay đổi của bệnh nhân và từng lượt khám
+    const maList = [id].concat(vs.docs.map(d => d.id)), audit = [];
+    for (let i = 0; i < maList.length; i += 30) {
+      const a = await withTimeout(FB.getDocs(FB.query(col('auditLog'), FB.where('ma', 'in', maList.slice(i, i + 30)))), 20000);
+      a.docs.forEach(d => audit.push(d.ref));
+    }
+    // Thường gọn trong một lần ghi (≤ 400 mục): hoặc xoá hết, hoặc chưa xoá gì
+    await batchDelete(db, refs.concat([ref('patients', id)], audit));
+    delete ptCache[id]; statVisits = null;
+    toast('✓ Đã xoá vĩnh viễn ' + id + ' (' + refs.length + ' lượt khám) khỏi hệ thống');
+  } catch (e) { toast('Lỗi: ' + tcErrMsg(e) + '. Bấm Xoá vĩnh viễn lần nữa để làm tiếp phần còn lại.'); }
+  finally { loading(false); if (view === 'del') renderDeleted(); }
 }
 // Quản trị: xem bệnh nhân đã xoá để khôi phục
 async function showDeleted() {
@@ -539,9 +600,10 @@ async function showDeleted() {
 function renderDeleted() {
   app(`<button class="back" onclick="showList()">← Danh sách</button>
     <h2 style="margin:0 0 4px;font-size:18px">Bệnh nhân đã xoá</h2>
-    <p class="mut" style="margin:0 0 12px">Chỉ quản trị thấy mục này. Lượt khám đã xoá của từng bệnh nhân nằm cuối trang hồ sơ của bệnh nhân đó. Muốn xoá hẳn khỏi máy chủ thì làm trong Firebase Console.</p>
+    <p class="mut" style="margin:0 0 12px">Chỉ quản trị thấy mục này. Lượt khám đã xoá của từng bệnh nhân nằm cuối trang hồ sơ của bệnh nhân đó. “Xoá vĩnh viễn” xoá hẳn khỏi máy chủ mọi thứ liên quan đến bệnh nhân (bệnh án, lượt khám, nhật ký thay đổi, Số HS, số nội bộ, nhật ký tra cứu); không khôi phục được.</p>
     ${patientsDel.length ? patientsDel.map(p => `<div class="card delc"><div class="row"><span><b class="code">${esc(p.soNoiBo)}</b> · ${esc([p.gioi, age(p.namSinh)].filter(Boolean).join(', '))} · ${p.soLuot} lượt khám</span>
-      <button class="btn sec sm" onclick="restorePatient('${esc(p.soNoiBo)}')">Khôi phục</button></div>
+      <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec sm" onclick="restorePatient('${esc(p.soNoiBo)}')">Khôi phục</button>
+      <button class="btn sec sm danger" onclick="purgePatient('${esc(p.soNoiBo)}')">Xoá vĩnh viễn</button></span></div>
       <div class="mut">Xoá bởi ${esc(memberName(p.nguoiXoa))}${p.xoaLuc ? ' lúc ' + esc(tsText(p.xoaLuc)) : ''}</div></div>`).join('')
       : '<div class="card empty-st mut">Không có bệnh nhân nào đã xoá.</div>'}`);
 }
@@ -937,8 +999,9 @@ function memberOf(email, d) {
     const f = fold(k).replace(/[^a-z]/g, '');
     const v = typeof d[k] === 'string' ? d[k].trim() : d[k];
     if (['ten', 'tenhienthi', 'hoten', 'name', 'displayname'].indexOf(f) >= 0 && v) o.ten = String(v);
-    else if (f === 'vaitro') o.vaiTro = String(v);
   });
+  // Vai trò phải đúng tên field "vaiTro" như Rules đọc, để giao diện không hiện quyền mà máy chủ không cho
+  if (typeof (d || {}).vaiTro === 'string') o.vaiTro = d.vaiTro.trim();
   return o;
 }
 // Sau khi Google xác nhận: kiểm tra có trong danh sách thành viên không
@@ -976,7 +1039,7 @@ function resetState() {
   USER = null; MEMBERS = [];
   patients = []; patientsDel = []; patientsLoaded = false; current = null; view = ''; statVisits = null;
   Object.keys(ptCache).forEach(k => delete ptCache[k]);
-  TC = null; tcKnown.clear(); tcClearTimer();
+  TC = null; tcKnown.clear(); tcClearTimer(); pairGone.clear();
 }
 function signedOut(msg) { resetState(); showLogin(msg); }
 async function logout() {
