@@ -31,6 +31,8 @@
   header h1 { font-size:17px; font-weight:700; margin:0; letter-spacing:-.01em; white-space:nowrap; }
   .hu { margin-left:auto; display:flex; align-items:center; gap:10px; min-width:0; }
   header small { font-size:13px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meav { flex:none; width:32px; height:32px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; letter-spacing:.02em; margin-left:2px; }
+  .meav:empty { display:none; }
   #outBtn { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer; transition:background .2s, border-color .2s; }
   #outBtn:hover { border-color:var(--c); color:var(--c2); }
 
@@ -220,7 +222,7 @@
   .labrow .tc input[type=text] { flex:1; }
   .labrow .tc label { display:flex; align-items:center; gap:4px; margin:0; font-weight:normal; white-space:nowrap; font-size:13px; }
   [id^="s-"] { scroll-margin-top:120px; }
-  body.out nav, body.out #outBtn { display:none; }
+  body.out nav, body.out #outBtn, body.out #me { display:none; }
   .login { max-width:420px; margin:48px auto; text-align:center; padding:32px 24px; border-radius:24px; }
   .login h2 { margin:14px 0 6px; font-size:24px; font-weight:700; letter-spacing:-.015em; }
   .login .mark { display:flex; justify-content:center; }
@@ -323,7 +325,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg><h1>Nhật ký lâm sàng</h1></div>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg><h1>Nhật ký lâm sàng</h1><span id="me" class="meav" aria-hidden="true"></span></div>
   <div class="hu"><span id="sync" class="sync" role="status" aria-live="polite"></span><small id="who"></small><button id="outBtn" onclick="logout()">Đăng xuất</button></div>
 </header>
 <nav aria-label="Chức năng"><div class="fbar">
@@ -1029,8 +1031,32 @@ async function afterSignIn(u) {
       : 'Không kiểm tra được quyền truy cập: ' + errMsg(e));
   } finally { signingIn = false; loading(false); }
 }
+// Biểu tượng thành viên: 2 chữ cái đầu của tên (bỏ học hàm BSNT, BS, ThS…), màu riêng cho từng người
+const ME_COLORS = [['#DCEFEA', '#1F6B61'], ['#FBEBDB', '#9A5A1E'], ['#E3E9F7', '#3D5A99'], ['#EFE4F1', '#7A4A86'], ['#FBE7E8', '#A63A42'],
+  ['#E6F2DC', '#4A7A2A'], ['#FFF1C7', '#7E6200'], ['#DDF0F6', '#1F6E85'], ['#F0E9E1', '#6E5440'], ['#E9E9F3', '#4E4E7A']];
+function memberInitials(ten, email) {
+  const w = String(ten || '').trim().split(/\s+/).filter(x => x && !/^(BSNT|BSCKI{0,2}|BS|ThS|TS|PGS|GS|CN|BSNT\.|BS\.|ThS\.)$/i.test(x.replace(/\.$/, '')));
+  if (!w.length) return String(email || '?').charAt(0).toLocaleUpperCase('vi');
+  return (w.length > 1 ? w[w.length - 2].charAt(0) + w[w.length - 1].charAt(0) : w[0].slice(0, 2)).toLocaleUpperCase('vi');
+}
+function memberColor(email) {
+  const list = MEMBERS.map(m => m.email).sort();
+  let i = list.indexOf(email);
+  if (i < 0) { i = 0; for (const c of String(email)) i = (i * 31 + c.charCodeAt(0)) >>> 0; }
+  return ME_COLORS[i % ME_COLORS.length];
+}
+function showMe() {
+  const el = document.getElementById('me');
+  if (!el) return;
+  if (!USER) { el.textContent = ''; el.removeAttribute('title'); return; }
+  const c = memberColor(USER.email);
+  el.textContent = memberInitials(USER.ten, USER.email);
+  el.style.background = c[0]; el.style.color = c[1];
+  el.title = (USER.ten || USER.email) + ' đang đăng nhập';
+}
 function useSession() {
   document.body.classList.remove('out');
+  showMe();
   document.getElementById('who').textContent = USER.ten || USER.email;
   if (lsGet('nk_go') === 'tc') { lsSet('nk_go', null); showTraCuu(); } else showList();
 }
@@ -1041,11 +1067,11 @@ function resetState() {
   Object.keys(ptCache).forEach(k => delete ptCache[k]);
   TC = null; tcKnown.clear(); tcClearTimer(); pairGone.clear();
 }
-function signedOut(msg) { resetState(); showLogin(msg); }
+function signedOut(msg) { resetState(); showMe(); showLogin(msg); }
 async function logout() {
   if (pendingWrites > 0 && !confirm('Còn ' + pendingWrites + ' mục chưa đồng bộ. Đăng xuất bây giờ sẽ MẤT các mục này. Vẫn đăng xuất?')) return;
   if (!pendingWrites && !confirm('Đăng xuất khỏi thiết bị này?')) return;
-  resetState();
+  resetState(); showMe();
   if (tcAuth) await FB.signOut(tcAuth).catch(() => {});
   await FB.signOut(auth).catch(() => {});
   showLogin('');
