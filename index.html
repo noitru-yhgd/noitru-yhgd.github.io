@@ -616,6 +616,8 @@ function normHS(s) {
   return String(s || '').normalize('NFKC').toUpperCase().replace(/[‐-―−﹘﹣－]/g, '-').replace(/\s+/g, '');
 }
 const HS_OK = /^[A-Z0-9._-]{1,40}$/;
+const hsKey = (bv, hs) => bv + ':' + hs;                       // khoá tra xuôi trong Bảng tra cứu
+const hsPart = k => String(k || '').split(':').slice(1).join(':');   // Số HS (bỏ phần bệnh viện)
 function vnDay() { return new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''); }
 function tcErrMsg(e) {
   if (e && e.message === 'quota') return 'Đã tra đủ ' + TC_MAX + ' lượt hôm nay. Ngày mai tra tiếp được (các số đã tra hôm nay vẫn xem lại được).';
@@ -655,8 +657,9 @@ async function tcForward(hs) {
   return s.exists() ? s.data().soNoiBo : null;
 }
 async function tcCreate(hs) {
+  const bv = hs.split(':')[0];
   for (let lan = 0; lan < 4; lan++) {
-    const id = newSoNoiBo();
+    const id = newSoNoiBo(bv);
     const b = FB.writeBatch(tcDb);
     b.set(FB.doc(tcDb, 'soHS', hs), { soNoiBo: id, taoLuc: FB.serverTimestamp(), nguoiTao: TC.email });
     b.set(FB.doc(tcDb, 'noiBo', id), { soHS: hs, taoLuc: FB.serverTimestamp(), nguoiTao: TC.email });
@@ -702,7 +705,9 @@ async function showTraCuu(prefill) {
   app(`
     <div class="tcg">
       <div class="card tcc">
-        <h3>Tra xuôi</h3><div class="mut">Số HS trên HSoft → số nội bộ</div>
+        <h3>Tra xuôi</h3><div class="mut">Bệnh viện + Số HS → số nội bộ</div>
+        <label for="bv">Bệnh viện</label>
+        <select id="bv" onchange="lsSet('nk_bv', this.value)"><option value="">— Chọn bệnh viện —</option>${BV_LIST.map(b => `<option value="${b[0]}"${lsGet('nk_bv') === b[0] ? ' selected' : ''}>${esc(b[1])} (${b[0]})</option>`).join('')}</select>
         <label for="hs1">Số HS</label>
         <input id="hs1" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="60" placeholder="vd: N26-0338345" onkeydown="if(event.key==='Enter')document.getElementById('hs2').focus()">
         <label for="hs2">Nhập lại Số HS</label>
@@ -711,9 +716,9 @@ async function showTraCuu(prefill) {
         <div id="tcR1" aria-live="polite"></div>
       </div>
       <div class="card tcc">
-        <h3>Tra ngược</h3><div class="mut">Số nội bộ → Số HS</div>
+        <h3>Tra ngược</h3><div class="mut">Số nội bộ → bệnh viện + Số HS</div>
         <label for="nb">Số nội bộ</label>
-        <input id="nb" class="code" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="6" placeholder="6 ký tự" value="${esc(prefill || '')}" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')" onkeydown="if(event.key==='Enter')tcGoReverse()">
+        <input id="nb" class="code" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="14" placeholder="vd: UMC-48201937" value="${esc(prefill || '')}" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')" onkeydown="if(event.key==='Enter')tcGoReverse()">
         <button class="btn" id="tcN" onclick="tcGoReverse()">Tra Số HS</button>
         <div id="tcR2" aria-live="polite"></div>
       </div>
@@ -725,17 +730,20 @@ function tcDemUpdate() { const e = document.getElementById('tcDem'); if (e && TC
 function tcBusy(id, on) { const b = document.getElementById(id); if (b) b.disabled = on; }
 async function tcGoForward() {
   const r = document.getElementById('tcR1');
+  const bv = document.getElementById('bv').value;
   const a = normHS(document.getElementById('hs1').value), b = normHS(document.getElementById('hs2').value);
+  if (!bv) { r.innerHTML = '<div class="err">Chưa chọn bệnh viện.</div>'; return; }
   if (!a) { r.innerHTML = '<div class="err">Chưa nhập Số HS.</div>'; return; }
   if (!HS_OK.test(a)) { r.innerHTML = '<div class="err">Số HS chỉ gồm chữ không dấu, chữ số và dấu gạch ngang.</div>'; return; }
   if (a !== b) { r.innerHTML = '<div class="err">Hai lần nhập không khớp: <b class="code">' + esc(a) + '</b> và <b class="code">' + esc(b || '(trống)') + '</b>. Kiểm tra lại Số HS.</div>'; return; }
   tcBusy('tcF', true); r.innerHTML = '<div class="mut">Đang tra…</div>';
   try {
-    let id = await tcForward(a), moi = false;
+    const key = hsKey(bv, a);
+    let id = await tcForward(key), moi = false;
     tcDemUpdate();
     if (!id) {
-      if (!confirm('Số HS ' + a + ' chưa có trong Bảng tra cứu.\n\nTạo số nội bộ mới cho bệnh nhân này?')) { r.innerHTML = '<div class="mut">Chưa tạo số. Số HS ' + esc(a) + ' chưa có trong Bảng tra cứu.</div>'; return; }
-      id = await tcCreate(a); moi = true;
+      if (!confirm(bvName(bv) + ' – Số HS ' + a + ' chưa có trong Bảng tra cứu.\n\nTạo số nội bộ mới cho bệnh nhân này?\n(Kiểm tra lại: đúng bệnh viện ' + bvName(bv) + ' chưa?)')) { r.innerHTML = '<div class="mut">Chưa tạo số. Số HS ' + esc(a) + ' (' + esc(bvName(bv)) + ') chưa có trong Bảng tra cứu.</div>'; return; }
+      id = await tcCreate(key); moi = true;
     }
     tcKnown.add(id);
     const coBN = patients.some(p => p.soNoiBo === id);
@@ -743,7 +751,7 @@ async function tcGoForward() {
     r.innerHTML = `<div class="tcres">
       <div class="mut">${moi ? 'Đã tạo số nội bộ mới' : 'Số nội bộ'}</div>
       <div class="tcbig code">${esc(id)}</div>
-      <div class="mut">Số HS ${esc(a)}</div>
+      <div class="mut">${esc(bvName(bv))} · Số HS ${esc(a)}</div>
       <div class="actions">${daXoaBN ? '<div class="mut">Bệnh nhân này đã bị xoá khỏi Nhật ký. Nhờ quản trị khôi phục.</div>' : coBN ? `<button class="btn" onclick="showPatient('${esc(id)}')">Mở hồ sơ</button>`
         : `<button class="btn" onclick="showBenhAnForm(null, null, '${esc(id)}')">Nhập bệnh nhân mới với số này</button>`}</div></div>`;
     document.getElementById('hs1').value = ''; document.getElementById('hs2').value = '';
@@ -752,8 +760,9 @@ async function tcGoForward() {
 }
 async function tcGoReverse() {
   const r = document.getElementById('tcR2');
-  const id = String(document.getElementById('nb').value || '').toUpperCase();
-  if (!/^[A-Z0-9]{6}$/.test(id)) { r.innerHTML = '<div class="err">Số nội bộ gồm đúng 6 chữ cái hoặc số.</div>'; return; }
+  const id = normSNB(document.getElementById('nb').value);
+  document.getElementById('nb').value = id;
+  if (!SNB_RE.test(id)) { r.innerHTML = '<div class="err">Số nội bộ có dạng viết tắt bệnh viện + 8 chữ số, ví dụ UMC-48201937.</div>'; return; }
   tcBusy('tcN', true); tcClearTimer(); r.innerHTML = '<div class="mut">Đang tra…</div>';
   try {
     const hs = await tcReverse(id);
@@ -770,10 +779,10 @@ function tcShowSecret(r, id, hs) {
   let left = TC_HIDE;
   r.innerHTML = `<div class="tcres tcsec">
       <div class="wm" aria-hidden="true">${Array(12).fill('<span>' + esc(stamp) + '</span>').join('')}</div>
-      <div class="mut">Số HS của <b class="code">${esc(id)}</b></div>
-      <div class="tcbig code">${esc(hs)}</div>
+      <div class="mut">Số HS của <b class="code">${esc(id)}</b> · ${esc(bvName(hs.split(':')[0]))}</div>
+      <div class="tcbig code">${esc(hsPart(hs))}</div>
       <div class="mut">Tự ẩn sau <b id="tcLeft">${left}</b> giây</div>
-      <div class="actions"><button class="btn sec" onclick="tcCopy(this, '${esc(hs)}')">Sao chép</button><button class="btn sec" onclick="tcHide()">Ẩn ngay</button></div></div>`;
+      <div class="actions"><button class="btn sec" onclick="tcCopy(this, '${esc(hsPart(hs))}')">Sao chép</button><button class="btn sec" onclick="tcHide()">Ẩn ngay</button></div></div>`;
   tcTimer = setInterval(() => {
     left--; const e = document.getElementById('tcLeft');
     if (!e || left <= 0) { tcHide(); return; }
@@ -882,10 +891,27 @@ function summaryOf(visits) {
   return { soLuot: visits.length, lanCuoi: v.ngayKham || '', chanDoan: String(v.chanDoan || '').slice(0, 200),
     icd: v.icdChinh || '', ngayHen: v.ngayHen || '', viecLanSau: String(v.viecLanSau || '').slice(0, 300) };
 }
-function newSoNoiBo() {
-  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // bỏ O, I, 0, 1 cho khỏi nhầm
-  const a = new Uint8Array(6); crypto.getRandomValues(a);
-  return Array.prototype.map.call(a, b => A[b % A.length]).join('');
+// Bệnh viện / cơ sở: viết tắt dùng làm đầu số nội bộ (UMC-48201937)
+const BV_LIST = [['UMC', 'BV Đại học Y Dược'], ['LVT', 'BV Lê Văn Thịnh'], ['TP', 'BV Quận Tân Phú'], ['GV', 'BV Quận Gò Vấp'],
+  ['Q4', 'BV Quận 4'], ['NT', 'BV Nguyễn Trãi'], ['TA', 'Phòng khám Tâm An'], ['CR', 'BV Chợ Rẫy'], ['TN', 'BV Thống Nhất'],
+  ['ND1', 'BV Nhi Đồng 1'], ['ND2', 'BV Nhi Đồng 2'], ['DL', 'BV Da Liễu'], ['HV', 'BV Sản Hùng Vương']];
+const SNB_RE = /^[A-Z][A-Z0-9]{1,3}-[0-9]{8}$/;
+function bvName(code) { const b = BV_LIST.find(x => x[0] === code); return b ? b[1] : code; }
+function bvOf(soNoiBo) { return String(soNoiBo || '').split('-')[0]; }
+function newSoNoiBo(bv) {
+  let d = '';
+  while (d.length < 8) {
+    const a = new Uint8Array(16); crypto.getRandomValues(a);
+    for (const b of a) if (b < 250 && d.length < 8) d += String(b % 10);   // bỏ 250–255 để 10 chữ số đều nhau
+  }
+  return (bv || 'UMC') + '-' + d;
+}
+// Chuẩn hoá số nội bộ gõ tay: viết hoa, bỏ khoảng trắng, thêm "-" nếu quên (UMC48201937 → UMC-48201937)
+function normSNB(s) {
+  const t = String(s || '').normalize('NFKC').toUpperCase().replace(/[\u2010-\u2015\u2212\uFF0D]/g, '-').replace(/\s+/g, '');
+  if (SNB_RE.test(t)) return t;
+  const b = BV_LIST.map(x => x[0]).sort((x, y) => y.length - x.length).find(c => t.indexOf(c) === 0 && /^[0-9]{8}$/.test(t.slice(c.length)));
+  return b ? b + '-' + t.slice(b.length) : t;
 }
 
 // Trình duyệt nhúng trong app (Zalo, Messenger…): Google chặn đăng nhập ở đây
@@ -1190,7 +1216,7 @@ async function showList() {
 }
 const GUIDE_HTML = `<div class="guide"><b>Nhập bệnh nhân mới</b>
   <ol><li>Lấy Số HS của bệnh nhân trên HSoft.</li>
-  <li>Bấm <b>Bảng tra cứu</b> → Tra xuôi: nhập Số HS 2 lần → nhận số nội bộ.</li>
+  <li>Bấm <b>Bảng tra cứu</b> → Tra xuôi: chọn bệnh viện, nhập Số HS 2 lần → nhận số nội bộ (vd UMC-48201937).</li>
   <li>Bấm <b>Nhập bệnh nhân mới với số này</b>, nhập năm sinh, giới, lượt khám đầu tiên.</li>
   <li>Bấm <b>Lưu bệnh án</b>, đợi thấy <b>✓ Đã đồng bộ</b> rồi mới chuyển app.</li></ol>
   <div class="mut">Không nhập họ tên, số điện thoại, địa chỉ chi tiết, mã thẻ BHYT ở bất kỳ ô nào.</div></div>`;
@@ -1205,7 +1231,7 @@ function renderList() {
     <div class="mut count">${list.length} bệnh nhân${q ? ' khớp với tìm kiếm' : ''}</div>
     <div class="cards">${list.map(p => `
       <div class="card click pc" onclick="showPatient('${esc(p.maBN)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')this.click()">
-        <div class="top"><div class="av ${avc(p.maBN)}">${esc(p.soNoiBo.slice(0, 2))}</div><span class="nm code">${esc(p.soNoiBo)}</span></div>
+        <div class="top"><div class="av ${avc(p.maBN)}" title="${esc(bvName(bvOf(p.soNoiBo)))}">${esc(bvOf(p.soNoiBo))}</div><span class="nm code">${esc(p.soNoiBo)}</span></div>
         <div class="meta mut">${esc([p.gioi, age(p.namSinh)].filter(Boolean).join(', ') || 'Chưa ghi tuổi, giới')}<br>${p.soLuot} lượt khám${p.lanCuoi ? ' · gần nhất ' + esc(fmtDate(p.lanCuoi)) : ''}</div>
         ${p.ngayHen ? `<div><span class="tag ${p.ngayHen < t ? 'due' : 'apr'}">Hẹn ${esc(fmtDate(p.ngayHen))}</span></div>` : ''}
         ${p.icdCuoi || p.chanDoanCuoi ? `<div class="dx">${p.icdCuoi ? `<span class="icd">${esc(p.icdCuoi)}</span> ` : ''}${esc(p.chanDoanCuoi)}</div>` : ''}
@@ -1259,7 +1285,7 @@ function renderPatient() {
     <div class="${trend ? 'pgrid' : ''}"><div>
     <div class="hero">
       <div class="top">
-        <div class="av ${avc(p.maBN)}">${esc(p.soNoiBo.slice(0, 2))}</div>
+        <div class="av ${avc(p.maBN)}" title="${esc(bvName(bvOf(p.soNoiBo)))}">${esc(bvOf(p.soNoiBo))}</div>
         <div style="min-width:0"><h2 class="code">${esc(p.soNoiBo)}</h2>
           <div class="chips">${[p.gioi, age(p.namSinh), p.namSinh ? 'sinh ' + p.namSinh : '']
             .filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div></div>
@@ -1454,7 +1480,7 @@ function hanhChinhForm(withVisit, newPatient) {
   <div class="head sec" id="s-hc">
     <div class="in" style="padding-top:8px">
       ${FL('Số nội bộ:', newPatient
-        ? `<div class="snb"><input data-k="p.soNoiBo" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 ký tự từ Bảng tra cứu" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')">${tcOn() ? `<button type="button" class="btn sec sm" onclick="go(() => showTraCuu())">Bảng tra cứu</button>` : `<button type="button" class="btn sec sm" onclick="this.previousElementSibling.value=newSoNoiBo()">Tạo số</button>`}</div>`
+        ? `<div class="snb"><input data-k="p.soNoiBo" class="code" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="vd: UMC-48201937" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')" onblur="this.value=normSNB(this.value)">${tcOn() ? `<button type="button" class="btn sec sm" onclick="go(() => showTraCuu())">Bảng tra cứu</button>` : `<button type="button" class="btn sec sm" onclick="this.previousElementSibling.value=newSoNoiBo('UMC')">Tạo số</button>`}</div>`
         : I('p.soNoiBo', 'readonly tabindex="-1" style="background:#f2f4f7"'))}
       <div class="f2">${FL('Năm sinh:', I('p.namSinh', 'type="number" inputmode="numeric" min="1900" max="2100" oninput="previewAge()"'))}${FL('Tuổi:', '<input id="agePreview" readonly tabindex="-1" style="background:#f2f4f7">')}</div>
       <div id="ageWarn" class="hintw" hidden>Tuổi trên 100, kiểm tra lại năm sinh?</div>
@@ -1803,8 +1829,8 @@ async function saveBenhAn(maBN, visitId) {
   const d = collect(form);
   const p = d.p || {}, v = d.v || {};
   const newPatient = !maBN;
-  const id = newPatient ? String(p.soNoiBo || '').toUpperCase() : maBN;
-  if (!/^[A-Z0-9]{6}$/.test(id)) { toast('Số nội bộ phải gồm đúng 6 chữ cái hoặc số.'); return; }
+  const id = newPatient ? normSNB(p.soNoiBo) : maBN;
+  if (!SNB_RE.test(id)) { toast('Số nội bộ phải có dạng viết tắt bệnh viện + 8 chữ số, ví dụ UMC-48201937.'); return; }
   const pe = checkPatient(p); if (pe) { toast(pe); return; }
   if (!v.thoiGian) { toast('Chưa nhập ngày khám'); return; }
   const a = ageNum(p.namSinh);
