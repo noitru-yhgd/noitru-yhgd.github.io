@@ -38,6 +38,10 @@
   .online .meav + .meav { margin-left:-7px; }
   .online .meav.self { box-shadow:0 0 0 1.5px var(--c); }
   .online .more { background:#EEF3F1; color:var(--mut); font-size:12px; }
+  .online { cursor:pointer; }
+  .onl-t { margin-left:10px; font-size:13px; color:var(--c2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:360px; }
+  .onl-t::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#2FB36B; margin-right:6px; vertical-align:1px; }
+  @media (max-width: 700px) { .onl-t { display:none; } }
   #outBtn { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer; transition:background .2s, border-color .2s; }
   #outBtn:hover { border-color:var(--c); color:var(--c2); }
 
@@ -330,7 +334,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg><h1>Nhật ký lâm sàng</h1><span id="online" class="online" role="status" aria-label="Thành viên đang hoạt động"></span></div>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg><h1>Nhật ký lâm sàng</h1><span id="online" class="online" role="status" aria-label="Thành viên đang hoạt động" onclick="onlineToast()"></span></div>
   <div class="hu"><span id="sync" class="sync" role="status" aria-live="polite"></span><small id="who"></small><button id="outBtn" onclick="logout()">Đăng xuất</button></div>
 </header>
 <nav aria-label="Chức năng"><div class="fbar">
@@ -1125,8 +1129,16 @@ function renderOnline() {
   const shown = others.slice(0, max), rest = others.slice(max);
   el.innerHTML = avatarHtml(USER.email, USER.ten, 'self', (USER.ten || USER.email) + ' (bạn)')
     + shown.map(p => avatarHtml(p.email, p.ten, '', p.ten + ' đang hoạt động')).join('')
-    + (rest.length ? `<span class="meav more" title="${esc(rest.map(p => p.ten).join(', '))} đang hoạt động">+${rest.length}</span>` : '');
+    + (rest.length ? `<span class="meav more" title="${esc(rest.map(p => p.ten).join(', '))} đang hoạt động">+${rest.length}</span>` : '')
+    + (others.length ? `<span class="onl-t">${esc(others.map(p => shortName(p.ten)).join(', '))} đang hoạt động</span>` : '');
   el.setAttribute('aria-label', others.length ? 'Đang hoạt động: bạn và ' + others.map(p => p.ten).join(', ') : 'Chỉ có bạn đang hoạt động');
+}
+function shortName(ten) { return String(ten || '').replace(/^(BSNT|BS\.?|ThS\.?)\s+/i, ''); }
+// Bấm vào các vòng tròn (tiện trên điện thoại, không rê chuột được): hiện tên những ai đang hoạt động
+function onlineToast() {
+  const now = Date.now();
+  const names = presDocs.filter(p => USER && p.email !== USER.email && (!tsMillis(p.luc) || now - tsMillis(p.luc) < PRES_TTL)).map(p => memberName(p.email));
+  toast(names.length ? 'Đang hoạt động: ' + names.join(', ') : 'Hiện chỉ có bạn đang mở Nhật ký lâm sàng');
 }
 function showMe() { renderOnline(); }
 function useSession() {
