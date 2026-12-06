@@ -44,11 +44,10 @@
   nav button.on { background:var(--cs); color:var(--c2); font-weight:600; }
   nav button:focus-visible { outline:2px solid var(--c); outline-offset:1px; }
   nav #tabNew { color:var(--c2); }
-  nav .soon { font-size:11px; font-weight:500; color:var(--mut); background:#EEF3F1; border-radius:6px; padding:1px 5px; }
   @media (max-width: 640px) {
     .fbar { padding:4px 6px; gap:0; }
     nav button { flex:1 1 0; min-width:0; flex-direction:column; gap:2px; padding:6px 2px; font-size:11.5px; border-radius:8px; }
-    nav .soon, nav .lg { display:none; }
+    nav .lg { display:none; }
     nav .sm { display:inline; }
   }
 
@@ -123,6 +122,19 @@
   .pc .bd { flex:1; min-width:0; }
   .dx { margin-top:6px; font-size:14px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .empty-st { text-align:center; padding:28px 16px; }
+
+  /* Bảng tra cứu */
+  .tcg { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; align-items:start; }
+  .tcc h3 { margin:0; font-size:18px; }
+  .tcc label { display:block; margin:12px 0 4px; font-size:14px; font-weight:600; }
+  .tcc > .btn { margin-top:14px; width:100%; }
+  .tcres { position:relative; overflow:hidden; margin-top:14px; padding:14px; border-radius:14px; background:#F4F8F7; border:1px solid var(--line); text-align:center; }
+  .tcbig { font-size:30px; font-weight:700; letter-spacing:.06em; margin:4px 0; position:relative; }
+  .tcres .actions { justify-content:center; margin-bottom:0; position:relative; }
+  .tcsec .wm { position:absolute; inset:-40%; display:flex; flex-wrap:wrap; gap:18px 34px; align-content:center; justify-content:center; transform:rotate(-24deg); pointer-events:none; user-select:none; }
+  .tcsec .wm span { font-size:12px; color:rgba(31,107,97,.16); white-space:nowrap; }
+  .tcfoot { font-size:13px; margin:12px 2px; }
+  @media (max-width: 700px) { .tcg { grid-template-columns:1fr; } }
 
   /* Trang bệnh nhân */
   .hero { background:#fff; border-radius:20px; padding:18px; box-shadow:var(--sh); margin-bottom:14px; }
@@ -311,7 +323,7 @@
   <button id="tabNew" onclick="go(() => showBenhAnForm(null))"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="lg">Nhập bệnh nhân mới</span><span class="sm">Nhập mới</span></button>
   <button id="tabAppt" onclick="go(showAppointments)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Lịch hẹn</span></button>
   <button id="tabStat" onclick="go(() => showStats())"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg><span>Thống kê</span></button>
-  <button id="tabLib" onclick="go(showLibrary)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M6 21h13"/></svg><span>Thư viện</span><span class="soon">Sắp có</span></button>
+  <button id="tabTc" onclick="go(() => showTraCuu())"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg><span class="lg">Bảng tra cứu</span><span class="sm">Tra cứu</span></button>
 </div></nav>
 <main id="app"></main>
 <div id="load" role="status" aria-label="Đang tải"><div class="spin"></div><div id="loadMsg"></div></div>
@@ -329,6 +341,15 @@ const FIREBASE_CONFIG = {
   appId: '1:972698840163:web:aba5669e0a6f1c96e15c56'
 };
 const CLIENT_ID = '1007055268203-083jfabhk90u2ulbt6ab3dilp3nbd49s.apps.googleusercontent.com';   // OAuth client dùng cho trang đăng nhập Google
+// firebaseConfig của project Bảng tra cứu (project riêng). null = chưa mở, dùng nút "Tạo số" tạm.
+const TRACUU_CONFIG = {
+  apiKey: 'AIzaSyCf4rUFXmhp9taofjo8fFnQkofJ64tLC5I',
+  authDomain: 'bang-tra-cuu-yhgd-ae4fd.firebaseapp.com',
+  projectId: 'bang-tra-cuu-yhgd-ae4fd',
+  storageBucket: 'bang-tra-cuu-yhgd-ae4fd.firebasestorage.app',
+  messagingSenderId: '329757224479',
+  appId: '1:329757224479:web:36a70c2cbc8af260cbaf2a'
+};
 const RECAPTCHA_KEY = '';                    // khoá reCAPTCHA Enterprise của App Check; trống = chưa bật
 // ====================
 const EMU = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);   // chạy thử trên máy với emulator
@@ -395,6 +416,29 @@ function initFirebase() {
     FB.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     FB.connectFirestoreEmulator(db, '127.0.0.1', 8080);
   }
+  initTraCuu();
+}
+/* ---------- Bảng tra cứu: project Firebase riêng, cùng tài khoản Google ---------- */
+let tcAuth = null, tcDb = null, TC = null, tcErr = null;   // TC = { email, ten, dem }
+const tcOn = () => EMU || !!TRACUU_CONFIG;
+const TC_MAX = 50, TC_HIDE = 30;
+const tcKnown = new Set();   // số nội bộ đã thấy trong Bảng tra cứu ở phiên này
+function initTraCuu() {
+  if (!tcOn()) return;
+  const app2 = FB.initializeApp(EMU ? { apiKey: 'demo-key', projectId: 'demo-tracuu', authDomain: '127.0.0.1' } : TRACUU_CONFIG, 'tracuu');
+  tcAuth = FB.getAuth(app2);
+  tcDb = FB.initializeFirestore(app2, { localCache: FB.memoryLocalCache() });
+  if (EMU) {
+    FB.connectAuthEmulator(tcAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    FB.connectFirestoreEmulator(tcDb, '127.0.0.1', 8080);
+  }
+  FB.onAuthStateChanged(tcAuth, u => { if (!u) TC = null; if (view === 'tc') showTraCuu(); });
+}
+// Dùng chung mã Google vừa nhận để vào Bảng tra cứu; lỗi thì chỉ báo ở màn hình Bảng tra cứu
+function tcSignIn(cred) {
+  if (!tcAuth || !cred) return Promise.resolve();
+  tcErr = null;
+  return FB.signInWithCredential(tcAuth, cred).catch(e => { tcErr = e; step('Bảng tra cứu: ' + (e.code || e.message)); });
 }
 const col = n => FB.collection(db, n);
 const ref = (n, id) => FB.doc(db, n, id);
@@ -414,6 +458,186 @@ async function busy(fn) {
   try { return await fn(); }
   catch (e) { toast('Lỗi: ' + errMsg(e)); throw e; }
   finally { loading(false); }
+}
+
+
+/* ---------- Bảng tra cứu: màn hình ---------- */
+// Chuẩn hoá Số HS: bỏ khoảng trắng, viết hoa, các kiểu gạch ngang về "-"
+function normHS(s) {
+  return String(s || '').normalize('NFKC').toUpperCase().replace(/[‐-―−﹘﹣－]/g, '-').replace(/\s+/g, '');
+}
+const HS_OK = /^[A-Z0-9._-]{1,40}$/;
+function vnDay() { return new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''); }
+function tcErrMsg(e) {
+  if (e && e.message === 'quota') return 'Đã tra đủ ' + TC_MAX + ' lượt hôm nay. Ngày mai tra tiếp được (các số đã tra hôm nay vẫn xem lại được).';
+  if (e && e.code === 'permission-denied') return 'Bảng tra cứu từ chối. Kiểm tra giờ trên máy có đúng không, hoặc tài khoản đã được cấp quyền Bảng tra cứu chưa.';
+  return errMsg(e);
+}
+async function tcCheckMember() {
+  const u = tcAuth && tcAuth.currentUser;
+  if (!u) return false;
+  const email = String(u.email || '').toLowerCase();
+  const m = await withTimeout(FB.getDocFromServer(FB.doc(tcDb, 'members', email)), 15000);
+  if (!m.exists()) { const e = new Error('no member'); e.code = 'no-member'; throw e; }
+  const q = await withTimeout(FB.getDocFromServer(FB.doc(tcDb, 'quota', vnDay() + '~' + email)), 15000);
+  TC = Object.assign(memberOf(email, m.data()), { dem: q.exists() ? q.data().n : 0 });
+  return true;
+}
+// Ghi nhật ký + tăng bộ đếm (bắt buộc trước khi Bảng tra cứu cho đọc). Số đã tra hôm nay thì bỏ qua.
+async function tcLog(loai, khoa) {
+  const d = vnDay(), id = d + '~' + TC.email + '~' + loai + '~' + khoa;
+  const lref = FB.doc(tcDb, 'nhatKy', id), qref = FB.doc(tcDb, 'quota', d + '~' + TC.email);
+  const had = await withTimeout(FB.getDocFromServer(lref), 15000);
+  if (had.exists()) return false;
+  for (let lan = 0; lan < 2; lan++) {
+    const q = await withTimeout(FB.getDocFromServer(qref), 15000);
+    const n = q.exists() ? q.data().n : 0;
+    if (n >= TC_MAX) { TC.dem = n; throw new Error('quota'); }
+    const b = FB.writeBatch(tcDb);
+    b.set(qref, { n: n + 1, cuoi: id });
+    b.set(lref, { ai: TC.email, luc: FB.serverTimestamp(), loai: loai, khoa: khoa });
+    try { await withTimeout(b.commit(), 15000); TC.dem = n + 1; return true; }
+    catch (e) { if (lan || e.code !== 'permission-denied') throw e; }   // mở 2 tab cùng lúc: đọc lại bộ đếm rồi thử lại
+  }
+}
+async function tcForward(hs) {
+  await tcLog('x', hs);
+  const s = await withTimeout(FB.getDocFromServer(FB.doc(tcDb, 'soHS', hs)), 15000);
+  return s.exists() ? s.data().soNoiBo : null;
+}
+async function tcCreate(hs) {
+  for (let lan = 0; lan < 4; lan++) {
+    const id = newSoNoiBo();
+    const b = FB.writeBatch(tcDb);
+    b.set(FB.doc(tcDb, 'soHS', hs), { soNoiBo: id, taoLuc: FB.serverTimestamp(), nguoiTao: TC.email });
+    b.set(FB.doc(tcDb, 'noiBo', id), { soHS: hs, taoLuc: FB.serverTimestamp(), nguoiTao: TC.email });
+    try { await withTimeout(b.commit(), 15000); return id; }
+    catch (e) {
+      if (e.code !== 'permission-denied') throw e;
+      // Người khác vừa tạo cùng Số HS, hoặc trùng số nội bộ: đọc lại rồi thử số khác
+      const s = await withTimeout(FB.getDocFromServer(FB.doc(tcDb, 'soHS', hs)), 15000);
+      if (s.exists()) return s.data().soNoiBo;
+    }
+  }
+  throw new Error('Không tạo được số nội bộ, thử lại sau.');
+}
+async function tcReverse(id) {
+  await tcLog('n', id);
+  const s = await withTimeout(FB.getDocFromServer(FB.doc(tcDb, 'noiBo', id)), 15000);
+  return s.exists() ? s.data().soHS : null;
+}
+
+let tcTimer = null;
+function tcClearTimer() { if (tcTimer) { clearInterval(tcTimer); tcTimer = null; } }
+async function showTraCuu(prefill) {
+  setTab('tc'); view = 'tc'; tcClearTimer();
+  if (USER && !patientsLoaded) watchPatients().catch(() => {});   // để biết số nội bộ đã có hồ sơ chưa
+  if (!tcOn()) { app('<div class="card empty-st"><b>Bảng tra cứu chưa được cài đặt</b><div class="mut" style="margin-top:6px">Quản trị cần tạo project Bảng tra cứu và dán cấu hình vào trang. Trong lúc chờ, dùng nút “Tạo số” trong form bệnh nhân mới.</div></div>'); return; }
+  if (!tcAuth.currentUser) {
+    app(`<div class="card empty-st"><b>Chưa vào được Bảng tra cứu</b>
+      <div class="mut" style="margin:6px 0 14px">${tcErr ? 'Lỗi: ' + esc(errMsg(tcErr)) + (tcErr.code ? ' (' + esc(tcErr.code) + ')' : '') : 'Bảng tra cứu dùng đăng nhập riêng. Bấm nút dưới, chọn đúng tài khoản Google đang dùng.'}</div>
+      <button class="btn" onclick="lsSet('nk_go', 'tc'); googleLogin()">Đăng nhập Bảng tra cứu</button></div>`);
+    return;
+  }
+  if (!TC) {
+    loading(true, 'Đang mở Bảng tra cứu…');
+    try { await tcCheckMember(); }
+    catch (e) {
+      app(`<div class="card empty-st"><b>${e.code === 'no-member' ? 'Tài khoản chưa được cấp quyền Bảng tra cứu' : 'Chưa mở được Bảng tra cứu'}</b>
+        <div class="mut" style="margin:6px 0 14px">${e.code === 'no-member' ? 'Bảng tra cứu có danh sách thành viên riêng. Nhắn quản trị để được thêm.' : esc(tcErrMsg(e))}</div>
+        <button class="btn sec" onclick="showTraCuu()">Thử lại</button></div>`);
+      return;
+    } finally { loading(false); }
+    if (view !== 'tc') return;
+  }
+  app(`
+    <div class="tcg">
+      <div class="card tcc">
+        <h3>Tra xuôi</h3><div class="mut">Số HS trên HSoft → số nội bộ</div>
+        <label for="hs1">Số HS</label>
+        <input id="hs1" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="60" placeholder="vd: N26-0338345" onkeydown="if(event.key==='Enter')document.getElementById('hs2').focus()">
+        <label for="hs2">Nhập lại Số HS</label>
+        <input id="hs2" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="60" placeholder="gõ lại để kiểm tra" onkeydown="if(event.key==='Enter')tcGoForward()">
+        <button class="btn" id="tcF" onclick="tcGoForward()">Tra số nội bộ</button>
+        <div id="tcR1" aria-live="polite"></div>
+      </div>
+      <div class="card tcc">
+        <h3>Tra ngược</h3><div class="mut">Số nội bộ → Số HS</div>
+        <label for="nb">Số nội bộ</label>
+        <input id="nb" class="code" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="6" placeholder="6 ký tự" value="${esc(prefill || '')}" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')" onkeydown="if(event.key==='Enter')tcGoReverse()">
+        <button class="btn" id="tcN" onclick="tcGoReverse()">Tra Số HS</button>
+        <div id="tcR2" aria-live="polite"></div>
+      </div>
+    </div>
+    <p class="mut tcfoot">Hôm nay đã tra <b id="tcDem">${TC.dem}</b>/${TC_MAX} lượt. Tra lại số đã tra trong ngày không tính thêm lượt. Mỗi lượt tra đều được ghi lại tên người tra và thời điểm.</p>`);
+  const f = document.getElementById(prefill ? 'tcN' : 'hs1'); if (f) f.focus();
+}
+function tcDemUpdate() { const e = document.getElementById('tcDem'); if (e && TC) e.textContent = TC.dem; }
+function tcBusy(id, on) { const b = document.getElementById(id); if (b) b.disabled = on; }
+async function tcGoForward() {
+  const r = document.getElementById('tcR1');
+  const a = normHS(document.getElementById('hs1').value), b = normHS(document.getElementById('hs2').value);
+  if (!a) { r.innerHTML = '<div class="err">Chưa nhập Số HS.</div>'; return; }
+  if (!HS_OK.test(a)) { r.innerHTML = '<div class="err">Số HS chỉ gồm chữ không dấu, chữ số và dấu gạch ngang.</div>'; return; }
+  if (a !== b) { r.innerHTML = '<div class="err">Hai lần nhập không khớp: <b class="code">' + esc(a) + '</b> và <b class="code">' + esc(b || '(trống)') + '</b>. Kiểm tra lại Số HS.</div>'; return; }
+  tcBusy('tcF', true); r.innerHTML = '<div class="mut">Đang tra…</div>';
+  try {
+    let id = await tcForward(a), moi = false;
+    tcDemUpdate();
+    if (!id) {
+      if (!confirm('Số HS ' + a + ' chưa có trong Bảng tra cứu.\n\nTạo số nội bộ mới cho bệnh nhân này?')) { r.innerHTML = '<div class="mut">Chưa tạo số. Số HS ' + esc(a) + ' chưa có trong Bảng tra cứu.</div>'; return; }
+      id = await tcCreate(a); moi = true;
+    }
+    tcKnown.add(id);
+    const coBN = patients.some(p => p.soNoiBo === id);
+    r.innerHTML = `<div class="tcres">
+      <div class="mut">${moi ? 'Đã tạo số nội bộ mới' : 'Số nội bộ'}</div>
+      <div class="tcbig code">${esc(id)}</div>
+      <div class="mut">Số HS ${esc(a)}</div>
+      <div class="actions">${coBN ? `<button class="btn" onclick="showPatient('${esc(id)}')">Mở hồ sơ</button>`
+        : `<button class="btn" onclick="showBenhAnForm(null, null, '${esc(id)}')">Nhập bệnh nhân mới với số này</button>`}</div></div>`;
+    document.getElementById('hs1').value = ''; document.getElementById('hs2').value = '';
+  } catch (e) { r.innerHTML = '<div class="err">' + esc(tcErrMsg(e)) + '</div>'; tcDemUpdate(); }
+  finally { tcBusy('tcF', false); }
+}
+async function tcGoReverse() {
+  const r = document.getElementById('tcR2');
+  const id = String(document.getElementById('nb').value || '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(id)) { r.innerHTML = '<div class="err">Số nội bộ gồm đúng 6 chữ cái hoặc số.</div>'; return; }
+  tcBusy('tcN', true); tcClearTimer(); r.innerHTML = '<div class="mut">Đang tra…</div>';
+  try {
+    const hs = await tcReverse(id);
+    tcDemUpdate();
+    if (!hs) { r.innerHTML = '<div class="err">Số nội bộ ' + esc(id) + ' không có trong Bảng tra cứu.</div>'; return; }
+    tcKnown.add(id);
+    tcShowSecret(r, id, hs);
+  } catch (e) { r.innerHTML = '<div class="err">' + esc(tcErrMsg(e)) + '</div>'; tcDemUpdate(); }
+  finally { tcBusy('tcN', false); }
+}
+// Hiện Số HS kèm hình mờ tên người xem, tự ẩn sau 30 giây
+function tcShowSecret(r, id, hs) {
+  const now = new Date(), stamp = TC.email + ' · ' + now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + now.toLocaleDateString('vi-VN');
+  let left = TC_HIDE;
+  r.innerHTML = `<div class="tcres tcsec">
+      <div class="wm" aria-hidden="true">${Array(12).fill('<span>' + esc(stamp) + '</span>').join('')}</div>
+      <div class="mut">Số HS của <b class="code">${esc(id)}</b></div>
+      <div class="tcbig code">${esc(hs)}</div>
+      <div class="mut">Tự ẩn sau <b id="tcLeft">${left}</b> giây</div>
+      <div class="actions"><button class="btn sec" onclick="tcCopy(this, '${esc(hs)}')">Sao chép</button><button class="btn sec" onclick="tcHide()">Ẩn ngay</button></div></div>`;
+  tcTimer = setInterval(() => {
+    left--; const e = document.getElementById('tcLeft');
+    if (!e || left <= 0) { tcHide(); return; }
+    e.textContent = left;
+  }, 1000);
+}
+function tcHide() {
+  tcClearTimer();
+  const r = document.getElementById('tcR2');
+  if (r) r.innerHTML = '<div class="mut">Đã ẩn. Bấm <b>Tra Số HS</b> để xem lại (không tính thêm lượt trong hôm nay).</div>';
+}
+function tcCopy(btn, t) {
+  const done = () => { btn.textContent = 'Đã chép'; };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, () => {}); 
 }
 
 /* ---------- Đồng bộ: dấu ⏳ / ✓ ---------- */
@@ -604,7 +828,9 @@ async function onCredential(resp) {
   loading(true, 'Đang xác minh tài khoản Google…');
   step('Bước 1: gửi mã Google cho Firebase');
   try {
-    await withTimeout(FB.signInWithCredential(auth, FB.GoogleAuthProvider.credential(resp.credential)), 30000);
+    const cred = FB.GoogleAuthProvider.credential(resp.credential);
+    tcSignIn(cred);
+    await withTimeout(FB.signInWithCredential(auth, cred), 30000);
     step('Bước 1 xong: Firebase đã nhận tài khoản');
     // Phần còn lại do onAuthStateChanged xử lý
   } catch (e) {
@@ -643,6 +869,7 @@ async function afterSignIn(u) {
   } catch (e) {
     step('Lỗi: ' + (e && (e.code || e.message)));
     USER = null;
+    if (tcAuth) await FB.signOut(tcAuth).catch(() => {});
     await FB.signOut(auth).catch(() => {});
     showLogin(e.code === 'permission-denied'
       ? 'Tài khoản ' + email + ' chưa được cấp quyền. Nhật ký lâm sàng chỉ dành cho thành viên tổ BSNT Y học gia đình. Nếu bạn thuộc tổ, nhắn quản trị để được thêm vào danh sách.'
@@ -652,40 +879,47 @@ async function afterSignIn(u) {
 function useSession() {
   document.body.classList.remove('out');
   document.getElementById('who').textContent = USER.ten || USER.email;
-  showList();
+  if (lsGet('nk_go') === 'tc') { lsSet('nk_go', null); showTraCuu(); } else showList();
 }
 function resetState() {
   if (unsubPatients) { unsubPatients(); unsubPatients = null; }
   USER = null; MEMBERS = [];
   patients = []; patientsLoaded = false; current = null; view = ''; statVisits = null;
   Object.keys(ptCache).forEach(k => delete ptCache[k]);
+  TC = null; tcKnown.clear(); tcClearTimer();
 }
 function signedOut(msg) { resetState(); showLogin(msg); }
 async function logout() {
   if (pendingWrites > 0 && !confirm('Còn ' + pendingWrites + ' mục chưa đồng bộ. Đăng xuất bây giờ sẽ MẤT các mục này. Vẫn đăng xuất?')) return;
   if (!pendingWrites && !confirm('Đăng xuất khỏi thiết bị này?')) return;
   resetState();
+  if (tcAuth) await FB.signOut(tcAuth).catch(() => {});
   await FB.signOut(auth).catch(() => {});
   showLogin('');
 }
 // Cách dự phòng: cửa sổ đăng nhập của Firebase (không chạy trong trình duyệt của Zalo/Messenger)
 async function popupLogin() {
   signingIn = true;
-  try { await FB.signInWithPopup(auth, new FB.GoogleAuthProvider()); }
+  try {
+    const r = await FB.signInWithPopup(auth, new FB.GoogleAuthProvider());
+    tcSignIn(FB.GoogleAuthProvider.credentialFromResult(r));
+  }
   catch (e) { signingIn = false; showLogin('Đăng nhập không thành công: ' + errMsg(e) + (e && e.code ? ' (' + e.code + ')' : '')); }
 }
 // Chạy thử trên máy (emulator): đăng nhập giả bằng email
 window.__emuLogin = function (email) {
   if (!EMU) return;
   signingIn = true;
-  return FB.signInWithCredential(auth, FB.GoogleAuthProvider.credential(JSON.stringify({ sub: 'u-' + email, email: email, email_verified: true })));
+  const cred = FB.GoogleAuthProvider.credential(JSON.stringify({ sub: 'u-' + email, email: email, email_verified: true }));
+  tcSignIn(cred);
+  return FB.signInWithCredential(auth, cred);
 };
 
 let view = '';            // màn hình đang mở
 let patientsLoaded = false;
 const ptCache = {};       // dữ liệu bệnh nhân đã tải
 function setTab(id) {
-  ['list', 'new', 'appt', 'stat', 'lib'].forEach(t => {
+  ['list', 'new', 'appt', 'stat', 'tc'].forEach(t => {
     const b = document.getElementById('tab' + t[0].toUpperCase() + t.slice(1));
     if (b) { b.classList.toggle('on', id === t); if (id === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   });
@@ -699,10 +933,6 @@ function go(fn) {
   if (view === 'form' && formDirty && !confirm('Bệnh án đang nhập chưa lưu. Rời trang này sẽ mất phần đã nhập. Vẫn rời?')) return;
   formDirty = false;
   fn();
-}
-function showLibrary() {
-  setTab('lib'); view = 'lib';
-  app('<div class="card empty-st"><b>Thư viện của tổ</b><div class="mut" style="margin-top:6px">Phần này đang được thiết kế.</div></div>');
 }
 // Đổi nội dung chính; chỉ chạy hiệu ứng khi chuyển sang màn hình khác (làm mới ngầm thì không)
 let lastView = null;
@@ -781,8 +1011,8 @@ async function showList() {
 }
 const GUIDE_HTML = `<div class="guide"><b>Nhập bệnh nhân mới</b>
   <ol><li>Lấy Số HS của bệnh nhân trên HSoft.</li>
-  <li>Bảng tra cứu → Tra xuôi → nhận số nội bộ <span class="mut">(Bảng tra cứu chưa mở: tạm bấm “Tạo số” trong form)</span>.</li>
-  <li>Bấm <b>Nhập bệnh nhân mới</b> trên thanh chức năng, nhập số nội bộ, năm sinh, giới, lượt khám đầu tiên.</li>
+  <li>Bấm <b>Bảng tra cứu</b> → Tra xuôi: nhập Số HS 2 lần → nhận số nội bộ.</li>
+  <li>Bấm <b>Nhập bệnh nhân mới với số này</b>, nhập năm sinh, giới, lượt khám đầu tiên.</li>
   <li>Bấm <b>Lưu bệnh án</b>, đợi thấy <b>✓ Đã đồng bộ</b> rồi mới chuyển app.</li></ol>
   <div class="mut">Không nhập họ tên, số điện thoại, địa chỉ chi tiết, mã thẻ BHYT ở bất kỳ ô nào.</div></div>`;
 function renderList() {
@@ -861,7 +1091,7 @@ function renderPatient() {
       <div class="actions">
         <button class="btn" onclick="showBenhAnForm(current.patient.maBN)">+ Lượt khám mới</button>
         <button class="btn sec" onclick="showHanhChinhForm()">Sửa hành chính</button>
-        <button class="btn sec" disabled title="Bảng tra cứu chưa mở">Tra mã gốc ↗</button>
+        ${tcOn() ? `<button class="btn sec" onclick="showTraCuu('${esc(current.patient.maBN)}')">Tra Số HS</button>` : '<button class="btn sec" disabled title="Bảng tra cứu chưa mở">Tra Số HS</button>'}
       </div>
     </div>
     ${last ? `
@@ -1038,7 +1268,7 @@ function hanhChinhForm(withVisit, newPatient) {
   <div class="head sec" id="s-hc">
     <div class="in" style="padding-top:8px">
       ${FL('Số nội bộ:', newPatient
-        ? `<div class="snb"><input data-k="p.soNoiBo" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 ký tự từ Bảng tra cứu" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"><button type="button" class="btn sec sm" onclick="this.previousElementSibling.value=newSoNoiBo()">Tạo số</button></div>`
+        ? `<div class="snb"><input data-k="p.soNoiBo" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 ký tự từ Bảng tra cứu" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')">${tcOn() ? `<button type="button" class="btn sec sm" onclick="go(() => showTraCuu())">Bảng tra cứu</button>` : `<button type="button" class="btn sec sm" onclick="this.previousElementSibling.value=newSoNoiBo()">Tạo số</button>`}</div>`
         : I('p.soNoiBo', 'readonly tabindex="-1" style="background:#f2f4f7"'))}
       <div class="f2">${FL('Năm sinh:', I('p.namSinh', 'type="number" inputmode="numeric" min="1900" max="2100" oninput="previewAge()"'))}${FL('Tuổi:', '<input id="agePreview" readonly tabindex="-1" style="background:#f2f4f7">')}</div>
       <div id="ageWarn" class="hintw" hidden>Tuổi trên 100, kiểm tra lại năm sinh?</div>
@@ -1320,13 +1550,13 @@ function calcBMI() {
 
 // maBN = null: bệnh nhân mới; idx = số thứ tự lượt khám cần sửa (không có = lượt mới)
 let formOpened = null;   // { visitId, ts } để phát hiện người khác sửa xen giữa
-function showBenhAnForm(maBN, idx) {
+function showBenhAnForm(maBN, idx, soMoi) {
   setTab(maBN ? 'list' : 'new');
   view = 'form';
   setTimeout(() => loadPdfJs().catch(() => {}), 1500); // tải sẵn bộ đọc PDF
   loadIcd().then(icdRefreshAll).catch(() => {});
   const edit = idx != null;
-  const p = maBN ? current.patient : { tinhTP: 'TP. Hồ Chí Minh' };
+  const p = maBN ? current.patient : { tinhTP: 'TP. Hồ Chí Minh', soNoiBo: soMoi || '' };
   let ba;
   if (edit) ba = visitBA(current.visits[idx]);
   else {
@@ -1399,6 +1629,18 @@ async function saveBenhAn(maBN, visitId) {
   if (!(await checkIcdBeforeSave(v))) return;
   if (FEMALE_KEYS.length && (p.gioi || (current && current.patient && current.patient.gioi)) !== 'Nữ' && v.cn) { v.cn.para = ''; v.cn.tuoiKinh = ''; v.cn.pap = ''; }
 
+  if (newPatient && tcOn() && !tcKnown.has(id)) {
+    let hs;
+    try {
+      if (!TC && !(await tcCheckMember())) throw new Error('chưa đăng nhập Bảng tra cứu');
+      hs = await tcReverse(id);
+    } catch (e) {
+      if (!confirm('Chưa kiểm tra được số ' + id + ' với Bảng tra cứu (' + tcErrMsg(e) + ').\n\nBấm OK để vẫn lưu, Huỷ để kiểm tra lại số.')) return;
+      hs = true;
+    }
+    if (!hs) { toast('Số nội bộ ' + id + ' không có trong Bảng tra cứu. Lấy số ở Bảng tra cứu → Tra xuôi.'); return; }
+    tcKnown.add(id);
+  }
   const btn = document.getElementById('save');
   btn.disabled = true;
   // Có mạng: kiểm tra số nội bộ trùng (bệnh nhân mới) và người khác sửa xen giữa (sửa lượt cũ)
