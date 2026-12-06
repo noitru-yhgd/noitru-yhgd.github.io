@@ -123,6 +123,14 @@
   .dx { margin-top:6px; font-size:14px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .empty-st { text-align:center; padding:28px 16px; }
 
+  /* Xoá mềm */
+  .btn.danger { color:var(--rose); }
+  .btn.danger:hover { border-color:var(--rose); }
+  .delc { opacity:.85; border:1px dashed var(--line); box-shadow:none; }
+  .delc .row { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .delink { font-size:13px; margin:16px 2px; }
+  .delink a { color:var(--mut); }
+
   /* Bảng tra cứu */
   .tcg { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; align-items:start; }
   .tcc h3 { margin:0; font-size:18px; }
@@ -366,7 +374,9 @@ const GIA_DINH = ['Đái tháo đường', 'Tăng huyết áp', 'Rối loạn li
 const KHAM = ['Tổng trạng', 'Đầu mặt cổ', 'Hô hấp', 'Tim mạch', 'Bụng',
   'Vú', 'Niệu sinh dục', 'Cơ xương khớp', 'Thần kinh', 'Tâm lý'];
 const SCREEM = ['S', 'C', 'R', 'E', 'E', 'M'];
-let patients = [];
+let patients = [];        // bệnh nhân đang hiện (chưa xoá)
+let patientsDel = [];     // bệnh nhân đã xoá mềm (chỉ quản trị thấy)
+const isAdmin = () => !!(USER && USER.vaiTro === 'quan_tri');
 let query = '';
 let current = null;
 
@@ -460,6 +470,81 @@ async function busy(fn) {
   finally { loading(false); }
 }
 
+
+
+/* ---------- Xoá mềm và khôi phục ---------- */
+// Không xoá hẳn: chỉ đánh dấu daXoa để ẩn khỏi Nhật ký; quản trị khôi phục được.
+function delFields(on) {
+  return on ? { daXoa: true, xoaLuc: ST(), nguoiXoa: USER.email, capNhatLuc: ST(), nguoiCapNhat: USER.email }
+    : { daXoa: false, xoaLuc: null, nguoiXoa: null, capNhatLuc: ST(), nguoiCapNhat: USER.email };
+}
+function commitDel(batch, id, okMsg) {
+  return track(batch.commit()).then(() => { toast(okMsg); }, e => { toast('Lỗi: ' + errMsg(e)); })
+    .then(() => fetchPatient(id).then(d => { ptCache[id] = d; if (view === 'p:' + id) { current = d; renderPatient(); } }).catch(() => {}));
+}
+function deleteVisit(i) {
+  const v = current.visits[i], id = current.patient.maBN;
+  if (!confirm('Xoá lượt khám ngày ' + fmtDate(v.ngayKham) + ' của ' + current.patient.soNoiBo + '?\n\nLượt khám sẽ bị ẩn khỏi Nhật ký và thống kê. Quản trị có thể khôi phục lại.')) return;
+  const remaining = current.visits.filter(x => x.id !== v.id);
+  const b = FB.writeBatch(db);
+  b.update(ref('visits', v.id), delFields(true));
+  b.update(ref('patients', id), { tomTat: summaryOf(remaining), capNhatLuc: ST(), nguoiCapNhat: USER.email });
+  b.set(FB.doc(col('auditLog')), { luc: ST(), ai: USER.email, hanhDong: 'xoa', loai: 'visit', ma: v.id });
+  const gone = Object.assign({}, v, { daXoa: true, nguoiXoa: USER.email });
+  ptCache[id] = current = Object.assign({}, current, { visits: remaining, deleted: (current.deleted || []).concat([gone]), labs: labsFromVisits(remaining) });
+  statVisits = null;
+  view = 'p:' + id; renderPatient();
+  commitDel(b, id, '✓ Đã xoá lượt khám');
+}
+function restoreVisit(vid) {
+  const id = current.patient.maBN, v = (current.deleted || []).find(x => x.id === vid);
+  if (!v || !confirm('Khôi phục lượt khám ngày ' + fmtDate(v.ngayKham) + '?')) return;
+  const visits = current.visits.concat([Object.assign({}, v, { daXoa: false })]).sort(cmpVisitDesc);
+  const b = FB.writeBatch(db);
+  b.update(ref('visits', vid), delFields(false));
+  b.update(ref('patients', id), { tomTat: summaryOf(visits), capNhatLuc: ST(), nguoiCapNhat: USER.email });
+  b.set(FB.doc(col('auditLog')), { luc: ST(), ai: USER.email, hanhDong: 'khoiPhuc', loai: 'visit', ma: vid });
+  ptCache[id] = current = Object.assign({}, current, { visits: visits, deleted: current.deleted.filter(x => x.id !== vid), labs: labsFromVisits(visits) });
+  statVisits = null;
+  renderPatient();
+  commitDel(b, id, '✓ Đã khôi phục lượt khám');
+}
+function deletePatient() {
+  const id = current.patient.maBN;
+  const typed = prompt('Xoá bệnh nhân ' + id + ' cùng toàn bộ ' + current.visits.length + ' lượt khám khỏi Nhật ký?\n\nBệnh nhân sẽ bị ẩn khỏi danh sách, lịch hẹn và thống kê. Quản trị có thể khôi phục lại.\n\nGõ lại số nội bộ ' + id + ' để xác nhận:');
+  if (typed == null) return;
+  if (String(typed).trim().toUpperCase() !== id) { toast('Số gõ lại không khớp, chưa xoá.'); return; }
+  const b = FB.writeBatch(db);
+  b.update(ref('patients', id), delFields(true));
+  b.set(FB.doc(col('auditLog')), { luc: ST(), ai: USER.email, hanhDong: 'xoa', loai: 'patient', ma: id });
+  delete ptCache[id]; statVisits = null;
+  track(b.commit()).then(() => toast('✓ Đã xoá bệnh nhân ' + id), e => toast('Lỗi: ' + errMsg(e)));
+  showList();
+}
+function restorePatient(id) {
+  if (!confirm('Khôi phục bệnh nhân ' + id + '?')) return;
+  const b = FB.writeBatch(db);
+  b.update(ref('patients', id), delFields(false));
+  b.set(FB.doc(col('auditLog')), { luc: ST(), ai: USER.email, hanhDong: 'khoiPhuc', loai: 'patient', ma: id });
+  statVisits = null;
+  track(b.commit()).then(() => toast('✓ Đã khôi phục bệnh nhân ' + id), e => toast('Lỗi: ' + errMsg(e)));
+}
+// Quản trị: xem bệnh nhân đã xoá để khôi phục
+async function showDeleted() {
+  if (!isAdmin()) return;
+  setTab('list'); view = 'del';
+  if (!patientsLoaded) { try { await busy(() => withTimeout(watchPatients(), 30000)); } catch (e) { return; } }
+  renderDeleted();
+}
+function renderDeleted() {
+  app(`<button class="back" onclick="showList()">← Danh sách</button>
+    <h2 style="margin:0 0 4px;font-size:18px">Bệnh nhân đã xoá</h2>
+    <p class="mut" style="margin:0 0 12px">Chỉ quản trị thấy mục này. Lượt khám đã xoá của từng bệnh nhân nằm cuối trang hồ sơ của bệnh nhân đó. Muốn xoá hẳn khỏi máy chủ thì làm trong Firebase Console.</p>
+    ${patientsDel.length ? patientsDel.map(p => `<div class="card delc"><div class="row"><span><b class="code">${esc(p.soNoiBo)}</b> · ${esc([p.gioi, age(p.namSinh)].filter(Boolean).join(', '))} · ${p.soLuot} lượt khám</span>
+      <button class="btn sec sm" onclick="restorePatient('${esc(p.soNoiBo)}')">Khôi phục</button></div>
+      <div class="mut">Xoá bởi ${esc(memberName(p.nguoiXoa))}${p.xoaLuc ? ' lúc ' + esc(tsText(p.xoaLuc)) : ''}</div></div>`).join('')
+      : '<div class="card empty-st mut">Không có bệnh nhân nào đã xoá.</div>'}`);
+}
 
 /* ---------- Bảng tra cứu: màn hình ---------- */
 // Chuẩn hoá Số HS: bỏ khoảng trắng, viết hoa, các kiểu gạch ngang về "-"
@@ -590,11 +675,12 @@ async function tcGoForward() {
     }
     tcKnown.add(id);
     const coBN = patients.some(p => p.soNoiBo === id);
+    const daXoaBN = patientsDel.some(p => p.soNoiBo === id);
     r.innerHTML = `<div class="tcres">
       <div class="mut">${moi ? 'Đã tạo số nội bộ mới' : 'Số nội bộ'}</div>
       <div class="tcbig code">${esc(id)}</div>
       <div class="mut">Số HS ${esc(a)}</div>
-      <div class="actions">${coBN ? `<button class="btn" onclick="showPatient('${esc(id)}')">Mở hồ sơ</button>`
+      <div class="actions">${daXoaBN ? '<div class="mut">Bệnh nhân này đã bị xoá khỏi Nhật ký. Nhờ quản trị khôi phục.</div>' : coBN ? `<button class="btn" onclick="showPatient('${esc(id)}')">Mở hồ sơ</button>`
         : `<button class="btn" onclick="showBenhAnForm(null, null, '${esc(id)}')">Nhập bệnh nhân mới với số này</button>`}</div></div>`;
     document.getElementById('hs1').value = ''; document.getElementById('hs2').value = '';
   } catch (e) { r.innerHTML = '<div class="err">' + esc(tcErrMsg(e)) + '</div>'; tcDemUpdate(); }
@@ -668,7 +754,7 @@ function patientListItem(p) {
   const t = p.tomTat || {};
   return { maBN: p.soNoiBo, soNoiBo: p.soNoiBo, namSinh: p.namSinh, gioi: p.gioi, phuongXa: p.phuongXa,
     soLuot: t.soLuot || 0, lanCuoi: t.lanCuoi || '', chanDoanCuoi: t.chanDoan || '', icdCuoi: t.icd || '',
-    ngayHen: t.ngayHen || '', viecLanSau: t.viecLanSau || '' };
+    ngayHen: t.ngayHen || '', viecLanSau: t.viecLanSau || '', daXoa: p.daXoa === true, nguoiXoa: p.nguoiXoa || '', xoaLuc: p.xoaLuc || null };
 }
 function sortPatients(a, b) { return (b.lanCuoi || '').localeCompare(a.lanCuoi || '') || a.soNoiBo.localeCompare(b.soNoiBo); }
 let unsubPatients = null;
@@ -678,11 +764,14 @@ function watchPatients() {
   return new Promise((resolve, reject) => {
     let first = true;
     unsubPatients = FB.onSnapshot(col('patients'), snap => {
-      patients = snap.docs.map(d => patientListItem(d.data())).sort(sortPatients);
+      const all = snap.docs.map(d => patientListItem(d.data())).sort(sortPatients);
+      patients = all.filter(p => !p.daXoa);
+      patientsDel = all.filter(p => p.daXoa);
       patientsLoaded = true;
       if (first) { first = false; resolve(); return; }
       if (view === 'list') renderList();
       if (view === 'appt') renderAppts(apptList());
+      if (view === 'del') renderDeleted();
     }, e => {
       unsubPatients = null;
       if (first) { first = false; reject(e); }
@@ -718,8 +807,9 @@ async function fetchPatient(id) {
   ]), 30000);
   if (!ps.exists()) { const e = new Error('Không tìm thấy bệnh nhân ' + id); e.code = 'not-found'; throw e; }
   const p = Object.assign({}, ps.data()); p.maBN = p.soNoiBo;
-  const visits = vs.docs.map(d => visitFromDoc(d.id, d.data(), d.metadata.hasPendingWrites)).sort(cmpVisitDesc);
-  return { patient: p, visits: visits, labs: labsFromVisits(visits) };
+  const all = vs.docs.map(d => visitFromDoc(d.id, d.data(), d.metadata.hasPendingWrites)).sort(cmpVisitDesc);
+  const visits = all.filter(v => v.daXoa !== true);
+  return { patient: p, visits: visits, deleted: all.filter(v => v.daXoa === true), labs: labsFromVisits(visits) };
 }
 // Tóm tắt lượt gần nhất lưu kèm bệnh nhân: danh sách và lịch hẹn không phải đọc mọi lượt khám
 function summaryOf(visits) {
@@ -884,7 +974,7 @@ function useSession() {
 function resetState() {
   if (unsubPatients) { unsubPatients(); unsubPatients = null; }
   USER = null; MEMBERS = [];
-  patients = []; patientsLoaded = false; current = null; view = ''; statVisits = null;
+  patients = []; patientsDel = []; patientsLoaded = false; current = null; view = ''; statVisits = null;
   Object.keys(ptCache).forEach(k => delete ptCache[k]);
   TC = null; tcKnown.clear(); tcClearTimer();
 }
@@ -1032,6 +1122,7 @@ function renderList() {
         ${p.icdCuoi || p.chanDoanCuoi ? `<div class="dx">${p.icdCuoi ? `<span class="icd">${esc(p.icdCuoi)}</span> ` : ''}${esc(p.chanDoanCuoi)}</div>` : ''}
       </div>`).join('') || (q ? '<div class="card empty-st mut">Không có bệnh nhân nào khớp. Thử tìm bằng số nội bộ hoặc mã ICD.</div>'
         : '<div class="card empty-st"><b>Chưa có bệnh nhân</b>' + GUIDE_HTML + '<button class="btn" onclick="showBenhAnForm(null)">Nhập bệnh nhân mới</button></div>')}</div>
+    ${isAdmin() ? `<p class="mut delink"><a href="#" onclick="showDeleted();return false">Mục đã xoá${patientsDel.length ? ' (' + patientsDel.length + ' bệnh nhân)' : ''}</a></p>` : ''}
   `;
 }
 
@@ -1092,6 +1183,7 @@ function renderPatient() {
         <button class="btn" onclick="showBenhAnForm(current.patient.maBN)">+ Lượt khám mới</button>
         <button class="btn sec" onclick="showHanhChinhForm()">Sửa hành chính</button>
         ${tcOn() ? `<button class="btn sec" onclick="showTraCuu('${esc(current.patient.maBN)}')">Tra Số HS</button>` : '<button class="btn sec" disabled title="Bảng tra cứu chưa mở">Tra Số HS</button>'}
+        ${isAdmin() ? '<button class="btn sec danger" onclick="deletePatient()">Xoá bệnh nhân</button>' : ''}
       </div>
     </div>
     ${last ? `
@@ -1114,6 +1206,10 @@ function renderPatient() {
         ${v.icdChinh || (v.icdKem || []).length ? `<div class="kv"><b>Mã ICD-10</b>${[v.icdChinh].concat(v.icdKem || []).filter(Boolean).map(c => `<span class="icd">${esc(c)}</span>`).join(' ')}</div>` : ''}
         ${kv('Chẩn đoán', v.chanDoan)}
       </div>`).join('')}</div>` : '<div class="card empty-st mut">Chưa có lượt khám. Bấm "+ Lượt khám mới" để ghi lượt đầu tiên.</div>'}
+    ${isAdmin() && (current.deleted || []).length ? `<h3 class="sect">Lượt khám đã xoá (${current.deleted.length})</h3>
+      ${current.deleted.map(v => `<div class="card delc"><div class="row"><span><b>${esc(fmtDate(v.ngayKham))}</b> · ${esc(v.nguoiKham)}${v.icdChinh ? ' · <span class="icd">' + esc(v.icdChinh) + '</span>' : ''}</span>
+        <button class="btn sec sm" onclick="restoreVisit('${esc(v.id)}')">Khôi phục</button></div>
+        <div class="mut">Xoá bởi ${esc(memberName(v.nguoiXoa))}${v.xoaLuc ? ' lúc ' + esc(tsText(v.xoaLuc)) : ''}</div></div>`).join('')}` : ''}
     </div>${trend ? '<div class="side"></div>' : ''}</div>
   `);
   placeTrend();
@@ -1243,7 +1339,8 @@ function showBenhAn(i) {
       <span style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sec sm" onclick="toggleEmpty(this)">Hiện đủ mẫu</button>
         <button class="btn sec sm" onclick="window.print()">In / Lưu PDF</button>
-        <button class="btn sm" onclick="showBenhAnForm(current.patient.maBN, ${i})">Sửa bệnh án</button></span></div>
+        <button class="btn sm" onclick="showBenhAnForm(current.patient.maBN, ${i})">Sửa bệnh án</button>
+        ${isAdmin() || v.nguoiTao === USER.email ? `<button class="btn sec sm danger" onclick="deleteVisit(${i})"${v._pending ? ' disabled title="Đợi đồng bộ xong mới xoá được"' : ''}>Xoá lượt khám</button>` : ''}</span></div>
     <div class="wide">${tocHtml()}<div>${benhAnView(current.patient, visitBA(v), labsOfVisit(v.id))}</div></div>`);
 }
 
@@ -1648,7 +1745,7 @@ async function saveBenhAn(maBN, visitId) {
     try {
       if (newPatient) {
         const s = await withTimeout(FB.getDocFromServer(ref('patients', id)), 8000);
-        if (s.exists()) { btn.disabled = false; toast('Số nội bộ ' + id + ' đã có bệnh nhân khác. Kiểm tra lại số.'); return; }
+        if (s.exists()) { btn.disabled = false; toast(s.data().daXoa === true ? 'Số nội bộ ' + id + ' thuộc một bệnh nhân đã xoá. Nhờ quản trị khôi phục (Trang chủ → Mục đã xoá).' : 'Số nội bộ ' + id + ' đã có bệnh nhân khác. Kiểm tra lại số.'); return; }
       }
       if (visitId && formOpened && formOpened.visitId === visitId) {
         const s = await withTimeout(FB.getDocFromServer(ref('visits', visitId)), 8000);
@@ -1685,7 +1782,8 @@ async function saveBenhAn(maBN, visitId) {
   batch.set(FB.doc(col('auditLog')), { luc: ST(), ai: USER.email, hanhDong: visitId ? 'sua' : 'tao', loai: 'visit', ma: visitRef.id });
 
   // Hiện ngay trên màn hình, đồng bộ chạy nền
-  const localVisit = visitFromDoc(visitRef.id, visit, true);
+  const oldV = visitId ? current.visits.find(x => x.id === visitId) : null;
+  const localVisit = visitFromDoc(visitRef.id, Object.assign({}, visit, { nguoiTao: oldV ? oldV.nguoiTao : USER.email }), true);
   const prev = newPatient ? null : current;
   const localPatient = Object.assign({}, prev ? prev.patient : { soNoiBo: id, maBN: id }, pf, { tomTat: summaryOf(merged) });
   const visits = others.concat([Object.assign(localVisit, { _tao: Date.now() })]).sort(cmpVisitDesc);
@@ -2103,7 +2201,9 @@ async function showStats(refresh) {
     loading(true);
     try {
       const [s] = await Promise.all([withTimeout(FB.getDocs(col('visits')), 30000), loadIcd().catch(() => null)]);
-      statVisits = s.docs.map(d => visitFromDoc(d.id, d.data(), false));
+      if (!patientsLoaded) await withTimeout(watchPatients(), 30000);
+      const gone = new Set(patientsDel.map(p => p.soNoiBo));
+      statVisits = s.docs.map(d => visitFromDoc(d.id, d.data(), false)).filter(v => v.daXoa !== true && !gone.has(v.soNoiBo));
     } catch (e) {
       app(`<div class="card empty-st"><b>Chưa tải được dữ liệu thống kê</b><div class="mut" style="margin:6px 0 14px">${esc(errMsg(e))}</div><button class="btn" onclick="showStats(true)">Thử lại</button></div>`);
       return;
