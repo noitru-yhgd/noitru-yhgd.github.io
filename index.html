@@ -32,7 +32,12 @@
   .hu { margin-left:auto; display:flex; align-items:center; gap:10px; min-width:0; }
   header small { font-size:13px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .meav { flex:none; width:32px; height:32px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; letter-spacing:.02em; margin-left:2px; }
-  .meav:empty { display:none; }
+  .online { display:flex; align-items:center; margin-left:4px; }
+  .online:empty { display:none; }
+  .online .meav { border:2px solid #fff; box-sizing:content-box; cursor:default; }
+  .online .meav + .meav { margin-left:-7px; }
+  .online .meav.self { box-shadow:0 0 0 1.5px var(--c); }
+  .online .more { background:#EEF3F1; color:var(--mut); font-size:12px; }
   #outBtn { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer; transition:background .2s, border-color .2s; }
   #outBtn:hover { border-color:var(--c); color:var(--c2); }
 
@@ -222,7 +227,7 @@
   .labrow .tc input[type=text] { flex:1; }
   .labrow .tc label { display:flex; align-items:center; gap:4px; margin:0; font-weight:normal; white-space:nowrap; font-size:13px; }
   [id^="s-"] { scroll-margin-top:120px; }
-  body.out nav, body.out #outBtn, body.out #me { display:none; }
+  body.out nav, body.out #outBtn, body.out #online { display:none; }
   .login { max-width:420px; margin:48px auto; text-align:center; padding:32px 24px; border-radius:24px; }
   .login h2 { margin:14px 0 6px; font-size:24px; font-weight:700; letter-spacing:-.015em; }
   .login .mark { display:flex; justify-content:center; }
@@ -325,7 +330,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg><h1>Nhật ký lâm sàng</h1><span id="me" class="meav" aria-hidden="true"></span></div>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2E8B7E"/><circle cx="12" cy="13" r="5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18.5" cy="17" r="5" fill="none" stroke="#DCEFEA" stroke-width="2.2"/></svg><h1>Nhật ký lâm sàng</h1><span id="online" class="online" role="status" aria-label="Thành viên đang hoạt động"></span></div>
   <div class="hu"><span id="sync" class="sync" role="status" aria-live="polite"></span><small id="who"></small><button id="outBtn" onclick="logout()">Đăng xuất</button></div>
 </header>
 <nav aria-label="Chức năng"><div class="fbar">
@@ -1071,17 +1076,62 @@ function memberColor(email) {
   if (i < 0) { i = 0; for (const c of String(email)) i = (i * 31 + c.charCodeAt(0)) >>> 0; }
   return ME_COLORS[i % ME_COLORS.length];
 }
-function showMe() {
-  const el = document.getElementById('me');
-  if (!el) return;
-  if (!USER) { el.textContent = ''; el.removeAttribute('title'); return; }
-  const c = memberColor(USER.email);
-  el.textContent = memberInitials(USER.ten, USER.email);
-  el.style.background = c[0]; el.style.color = c[1];
-  el.title = (USER.ten || USER.email) + ' đang đăng nhập';
+/* ---------- Đang hoạt động: ai đang mở trang (không ghi đang xem gì) ---------- */
+// Mỗi người ghi "còn mở trang" 2 phút/lần khi tab đang hiện; ẩn tab, đóng trang, đăng xuất thì xoá.
+const PRES_BEAT = 120000, PRES_TTL = 300000;
+let presUnsub = null, presTimer = null, presTick = null, presDocs = [];
+function presWrite() {
+  if (!USER || !presUnsub || document.visibilityState === 'hidden') return;
+  FB.setDoc(ref('presence', USER.email), { ten: String(USER.ten || USER.email).slice(0, 80), luc: ST() }).catch(() => {});
 }
+function presRemove() {
+  if (!USER) return Promise.resolve();
+  const b = FB.writeBatch(db); b.delete(ref('presence', USER.email));
+  return b.commit().catch(() => {});
+}
+function startPresence() {
+  stopPresence();
+  presUnsub = FB.onSnapshot(col('presence'), snap => {
+    presDocs = snap.docs.map(d => ({ email: d.id, ten: d.data().ten, luc: d.data().luc }));
+    renderOnline();
+  }, () => {});
+  presWrite();
+  presTimer = setInterval(presWrite, PRES_BEAT);
+  presTick = setInterval(renderOnline, 30000);   // người quá 5 phút không báo thì tự ẩn
+}
+function stopPresence() {
+  if (presUnsub) { presUnsub(); presUnsub = null; }
+  clearInterval(presTimer); clearInterval(presTick); presTimer = presTick = null;
+  presDocs = [];
+}
+document.addEventListener('visibilitychange', () => {
+  if (!USER || !presUnsub) return;
+  if (document.visibilityState === 'hidden') presRemove(); else presWrite();
+});
+window.addEventListener('pagehide', () => { if (USER && presUnsub) presRemove(); });
+function avatarHtml(email, ten, extraClass, title) {
+  const c = memberColor(email);
+  return `<span class="meav${extraClass ? ' ' + extraClass : ''}" style="background:${c[0]};color:${c[1]}" title="${esc(title)}">${esc(memberInitials(ten, email))}</span>`;
+}
+function renderOnline() {
+  const el = document.getElementById('online');
+  if (!el) return;
+  if (!USER) { el.innerHTML = ''; return; }
+  const now = Date.now();
+  const others = presDocs.filter(p => p.email !== USER.email && (!tsMillis(p.luc) || now - tsMillis(p.luc) < PRES_TTL))
+    .map(p => ({ email: p.email, ten: memberName(p.email) !== p.email ? memberName(p.email) : (p.ten || p.email) }))
+    .sort((a, b) => String(a.ten).localeCompare(String(b.ten), 'vi'));
+  const max = window.innerWidth < 460 ? 2 : 5;
+  const shown = others.slice(0, max), rest = others.slice(max);
+  el.innerHTML = avatarHtml(USER.email, USER.ten, 'self', (USER.ten || USER.email) + ' (bạn)')
+    + shown.map(p => avatarHtml(p.email, p.ten, '', p.ten + ' đang hoạt động')).join('')
+    + (rest.length ? `<span class="meav more" title="${esc(rest.map(p => p.ten).join(', '))} đang hoạt động">+${rest.length}</span>` : '');
+  el.setAttribute('aria-label', others.length ? 'Đang hoạt động: bạn và ' + others.map(p => p.ten).join(', ') : 'Chỉ có bạn đang hoạt động');
+}
+function showMe() { renderOnline(); }
 function useSession() {
   document.body.classList.remove('out');
+  startPresence();
   showMe();
   document.getElementById('who').textContent = USER.ten || USER.email;
   if (lsGet('nk_go') === 'tc') { lsSet('nk_go', null); showTraCuu(); } else showList();
@@ -1093,10 +1143,11 @@ function resetState() {
   Object.keys(ptCache).forEach(k => delete ptCache[k]);
   TC = null; tcKnown.clear(); tcClearTimer(); pairGone.clear();
 }
-function signedOut(msg) { resetState(); showMe(); showLogin(msg); }
+function signedOut(msg) { stopPresence(); resetState(); showMe(); showLogin(msg); }
 async function logout() {
   if (pendingWrites > 0 && !confirm('Còn ' + pendingWrites + ' mục chưa đồng bộ. Đăng xuất bây giờ sẽ MẤT các mục này. Vẫn đăng xuất?')) return;
   if (!pendingWrites && !confirm('Đăng xuất khỏi thiết bị này?')) return;
+  stopPresence(); await withTimeout(presRemove(), 4000).catch(() => {});
   resetState(); showMe();
   if (tcAuth) await FB.signOut(tcAuth).catch(() => {});
   await FB.signOut(auth).catch(() => {});
@@ -1454,7 +1505,8 @@ function showBenhAn(i) {
       <span style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sec sm" onclick="toggleEmpty(this)">Hiện đủ mẫu</button>
         <button class="btn sec sm" onclick="window.print()">In / Lưu PDF</button>
-        <button class="btn sm" onclick="showBenhAnForm(current.patient.maBN, ${i})">Sửa bệnh án</button>
+        ${canEditVisit(v) ? `<button class="btn sm" onclick="showBenhAnForm(current.patient.maBN, ${i})">Sửa bệnh án</button>`
+          : `<button class="btn sm" disabled title="Chỉ ${esc(memberName(v.nguoiTao))} (người tạo lượt khám) hoặc quản trị mới sửa được">🔒 Sửa bệnh án</button>`}
         ${isAdmin() || v.nguoiTao === USER.email ? `<button class="btn sec sm danger" onclick="deleteVisit(${i})"${v._pending ? ' disabled title="Đợi đồng bộ xong mới xoá được"' : ''}>Xoá lượt khám</button>` : ''}</span></div>
     <div class="wide">${tocHtml()}<div>${benhAnView(current.patient, visitBA(v), labsOfVisit(v.id))}</div></div>`);
 }
@@ -1762,7 +1814,13 @@ function calcBMI() {
 
 // maBN = null: bệnh nhân mới; idx = số thứ tự lượt khám cần sửa (không có = lượt mới)
 let formOpened = null;   // { visitId, ts } để phát hiện người khác sửa xen giữa
+// Sửa nội dung lượt khám: người tạo lượt khám hoặc quản trị (Rules kiểm tra lại trên máy chủ)
+function canEditVisit(v) { return !!v && (v.nguoiTao === USER.email || isAdmin()); }
 function showBenhAnForm(maBN, idx, soMoi) {
+  if (idx != null && current.visits[idx] && !canEditVisit(current.visits[idx])) {
+    toast('Chỉ ' + memberName(current.visits[idx].nguoiTao) + ' (người tạo lượt khám) hoặc quản trị mới sửa được bệnh án này.');
+    return;
+  }
   setTab(maBN ? 'list' : 'new');
   view = 'form';
   setTimeout(() => loadPdfJs().catch(() => {}), 1500); // tải sẵn bộ đọc PDF
